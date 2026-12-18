@@ -23,7 +23,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from first_run import checks  # noqa: E402
 
-URL = "https://github.com/BrutalApe/study_tools/releases/latest/download/nt.sqlite.zip"
+URL = "https://github.com/BrutalApe/bible_study_tools/releases/latest/download/nt.sqlite.zip"
 OUT = os.path.join(checks.GREEK, "dist", "nt.sqlite.zip")
 
 
