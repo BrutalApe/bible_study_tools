@@ -5,6 +5,8 @@ files.py - reading and writing files safely (any program).
     write_text("notes.txt", text)              # never leaves a half-written file
     write_json("settings.json", data)
     data = read_json("settings.json", default={})
+    folder = settings_dir("my_tool")           # where per-user settings belong
+    tail = FileTail("job.log"); tail.read_new() # what a log file gained since last time
 
 Why bother:
   * Files written by older Windows programs aren't UTF-8. Reading them as
@@ -70,3 +72,72 @@ def read_json(path, default=None):
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def settings_dir(app_name):
+    """The folder for this program's settings for the person using it,
+    made if it's missing (returned as a pathlib.Path):
+
+        Windows   %APPDATA%\\app_name          (C:\\Users\\you\\AppData\\Roaming)
+        macOS     ~/Library/Application Support/app_name
+        Linux     $XDG_CONFIG_HOME/app_name, usually ~/.config/app_name
+
+    Keeping settings next to the program instead is fine for a tool only you
+    use from your own folder, but not for one installed for others: they may
+    not be allowed to write there, and would all share one file.
+    """
+    import sys
+    from pathlib import Path
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    folder = base / app_name
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+class FileTail:
+    """Follow a file that another program is still writing (a log), like
+    `tail -f`:
+
+        tail = FileTail("build.log")
+        every(self, 500, lambda: out.write(tail.read_new()))
+
+    read_new() returns the text added since the last call ("" if nothing,
+    or if the file isn't there yet). A file that got shorter (started
+    again) is read from the start. A character whose bytes haven't all
+    been written yet waits for the next call instead of turning into "?".
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.position = 0
+
+    def read_new(self, limit=1 << 20):
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(0, 2)
+                if f.tell() < self.position:
+                    self.position = 0
+                f.seek(self.position)
+                data = f.read(limit)
+        except OSError:
+            return ""
+        keep = _whole_characters(data)
+        self.position += keep
+        return data[:keep].decode("utf-8", errors="replace")
+
+
+def _whole_characters(data):
+    """len(data), less a UTF-8 character cut off at its end."""
+    i, trailing = len(data) - 1, 0
+    while i >= 0 and trailing < 3 and (data[i] & 0xC0) == 0x80:
+        i, trailing = i - 1, trailing + 1
+    if i < 0:
+        return len(data)
+    lead = data[i]
+    need = 4 if lead >= 0xF0 else 3 if lead >= 0xE0 else 2 if lead >= 0xC0 else 1
+    return i if len(data) - i < need else len(data)

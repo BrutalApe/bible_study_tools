@@ -18,6 +18,7 @@ and update it in your tool's on_theme() so it changes with the theme.
 import ctypes
 import sys
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 # Every theme has the same keys, so code can use any of them safely.
@@ -33,6 +34,8 @@ PALETTES = {
         "muted": "#5f5f5f",       # secondary text (captions, notes)
         "alt_row": "#eef2f7",     # every other group of table rows
         "warning": "#8a5a00",     # attention text (brown/amber)
+        "error": "#b3261e",       # error lines (red)
+        "success": "#2e7d32",     # "it worked" lines (green)
         "accent": "#2f6db5",      # progress bars, focus
         "disabled": "#9a9a9a",
         "cursor": "#000000",
@@ -48,6 +51,8 @@ PALETTES = {
         "muted": "#a0a4aa",
         "alt_row": "#26292d",
         "warning": "#e0a84a",
+        "error": "#f28b82",
+        "success": "#81c995",
         "accent": "#7aa7ff",
         "disabled": "#6b6f75",
         "cursor": "#ffffff",
@@ -63,6 +68,8 @@ PALETTES = {
         "muted": "#000000",
         "alt_row": "#e6e6e6",
         "warning": "#7a2e00",
+        "error": "#a00000",
+        "success": "#005a00",
         "accent": "#000080",
         "disabled": "#595959",
         "cursor": "#000000",
@@ -78,6 +85,8 @@ PALETTES = {
         "muted": "#ffffff",
         "alt_row": "#1c1c1c",
         "warning": "#ffb000",
+        "error": "#ff6e6e",
+        "success": "#00ff66",
         "accent": "#00ffff",
         "disabled": "#a6a6a6",
         "cursor": "#ffffff",
@@ -108,6 +117,58 @@ def apply_theme(root, name):
     for window in [root] + _toplevels(root):
         style_window(window)
     return p
+
+
+# --------------------------------------------------------------------------
+# Fonts
+# --------------------------------------------------------------------------
+
+
+
+def ui_font(size=None, bold=False, underline=False):
+    """The normal text font, optionally bigger, bold or underlined.
+
+        ttk.Label(parent, text="Title", font=ui_font(11, bold=True))
+
+    Why not font=("Segoe UI", 11, "bold")? A font named by family only exists
+    on some systems (Segoe UI is Windows only). Elsewhere Tk quietly uses some
+    other font. This uses Segoe UI where it exists and the system's own
+    normal font (TkDefaultFont) everywhere else.
+    """
+    return _font("ui", ("Segoe UI",), "TkDefaultFont", size, bold, underline)
+
+
+def code_font(size=10, bold=False):
+    """A fixed-width font, for code, logs and anything in columns.
+
+    Uses Consolas where it exists (Windows), else the system's fixed-width
+    font (TkFixedFont). Never write font=("TkFixedFont", 10): Tk reads that
+    as a font *family* called "TkFixedFont", finds none, and silently uses a
+    proportional font instead.
+    """
+    return _font("code", ("Consolas",), "TkFixedFont", size, bold, False)
+
+
+def _font(kind, families, fallback, size, bold, underline):
+    # One set per main window, kept on the window: fonts belong to the Tk
+    # that made them, and tests open and close several. (Not keyed by
+    # id(root): a new window can get a closed one's id.)
+    root = tk._default_root
+    if root is None:
+        raise RuntimeError("Make the window (tk.Tk()) before asking for a font.")
+    _fonts = root.__dict__.setdefault("_toolkit_fonts", {})
+    key = (kind, size, bold, underline)
+    if key not in _fonts:
+        available = set(tkfont.families())
+        family = next((f for f in families if f in available), None)
+        font = tkfont.nametofont(fallback).copy()   # a copy: changing it is safe
+        if family:
+            font.configure(family=family)
+        if size:
+            font.configure(size=size)
+        font.configure(weight="bold" if bold else "normal", underline=underline)
+        _fonts[key] = font
+    return _fonts[key]
 
 
 def style_window(window):
@@ -156,6 +217,16 @@ def _style_ttk(root, p):
               indicatorbackground=[("pressed", p["button_active"]),
                                    ("selected", p["field"])])
 
+    # Rows as tall as the font needs. clam's fixed 20 px cuts the text off
+    # on a high-DPI screen, where fonts grow with the scaling but that
+    # number doesn't. (Found in mcu_test_gui.)
+    try:
+        # Font(name=, exists=True) is nametofont(root=) for Python 3.9 too,
+        # which has no root argument there.
+        line = tkfont.Font(root=root, name="TkDefaultFont", exists=True).metrics("linespace")
+    except (tk.TclError, RuntimeError):
+        line = 14
+    s.configure("Treeview", rowheight=max(20, line + 6))
     s.configure("Treeview", background=p["field"], fieldbackground=p["field"],
                 foreground=p["field_fg"], bordercolor=p["border"])
     s.map("Treeview", background=[("selected", p["select"])],
@@ -198,6 +269,8 @@ def _style_ttk(root, p):
     # Named styles any tool can use instead of writing colors itself.
     s.configure("Muted.TLabel", foreground=p["muted"])
     s.configure("Warning.TLabel", foreground=p["warning"])
+    s.configure("Error.TLabel", foreground=p["error"])
+    s.configure("Success.TLabel", foreground=p["success"])
 
 
 def _set_option_defaults(root, p):
