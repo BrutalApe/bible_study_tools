@@ -47,7 +47,7 @@ class NotesPanel(ToolPanel):
 
         left, right = side_by_side(self, weights=(3, 1))
         heading(left, "Notes")
-        self.text = text_area(left, height=10)
+        self.text = text_area(left, height=10, width=40)
         heading(right, "References")
         self.refs = ReferenceList(right, self.app, NotesPanel, self.text,
                                   on_change=self.update_title)

@@ -10,17 +10,20 @@ The work itself is done by bible_refs.py; this file is only the screen.
 import os
 from tkinter import filedialog
 
+from first_run.window import KEY_MESSAGE
+from shared.references import ReferenceList, attach_reference_menu
 from toolkit.app import ToolPanel
 from toolkit.blocks import (button_row, dropdown, file_picker, get_text,
                             group, heading, label, run_in_background,
                             set_text, show_error, side_by_side,
                             stacked, status_bar, text_area)
-from shared.references import ReferenceList, attach_reference_menu
-from toolkit.files import read_text
+from toolkit.files import read_text, write_text
 
 from . import bible_refs
 
 SETTING = "verse_referencer.translation"
+RUN = "Add verses  (Ctrl+Enter)"
+
 
 
 class VerseReferencerPanel(ToolPanel):
@@ -39,26 +42,25 @@ class VerseReferencerPanel(ToolPanel):
                      if bible_refs.DEFAULT_TRANSLATION in choices else choices[0])
         self.translation = dropdown(top, "Translation:", choices, value=start,
                                     on_change=self.translation_changed)
-        self.key_note = label(top, "")
+        self.key_note = label(top, "", wrap="fit", hide_when_empty=True)
         self.update_key_note()
+        self.app.subscribe(KEY_MESSAGE, self.update_key_note)   # Setup saved or removed it
 
-        self.buttons = button_row(self, [
-            ("Add verses  (Ctrl+Enter)", self.add_verses),
-            ("Save result...", self.save_result),
-            ("Clear", self.clear),
-        ])
+        self.buttons = button_row(self, [(RUN, self.add_verses),
+                                         ("Save result...", self.save_result),
+                                         ("Clear", self.clear)])
 
         # Two big rows: stacked() makes both shrink together when the window
         # gets small, instead of the Result area being squeezed out.
         top, bottom = stacked(self, weights=(1, 1))
         left, right = side_by_side(top, weights=(3, 2))
         heading(left, "Your text")
-        self.input = text_area(left, height=6)
+        self.input = text_area(left, height=6, width=40)
         heading(right, "References found")
         self.refs = ReferenceList(right, self.app, VerseReferencerPanel, self.input)
 
         heading(bottom, "Result")
-        self.output = text_area(bottom, height=6, readonly=True)
+        self.output = text_area(bottom, height=6, readonly=True, width=40)
 
         attach_reference_menu(self.input, self.app, VerseReferencerPanel)
         attach_reference_menu(self.output, self.app, VerseReferencerPanel)
@@ -71,10 +73,10 @@ class VerseReferencerPanel(ToolPanel):
     def load_file(self, path):
         try:
             text, _encoding = read_text(path)    # UTF-8 or an older Windows file
-            set_text(self.input, text)
         except OSError as e:
             show_error(f"Couldn't open the file:\n{e}")
             return
+        set_text(self.input, text)
         self.status.set(f"Loaded {os.path.basename(path)}")
 
     def translation_changed(self, value):
@@ -88,8 +90,7 @@ class VerseReferencerPanel(ToolPanel):
         elif os.environ.get("APIBIBLE_KEY"):
             self.key_note.set("Uses API.Bible; chapters already fetched are reused.")
         else:
-            self.key_note.set("Needs the APIBIBLE_KEY environment variable "
-                              "(set it, then restart this program).")
+            self.key_note.set("Needs an API.Bible key: add one in Tools > Setup...")
 
     def add_verses(self):
         text = get_text(self.input)
@@ -97,7 +98,7 @@ class VerseReferencerPanel(ToolPanel):
             self.status.set("Nothing to do: the text box is empty.")
             return
         translation = self.translation.get()
-        run_button = self.buttons["Add verses  (Ctrl+Enter)"]
+        run_button = self.buttons[RUN]
         run_button.state(["disabled"])
         self.running = True
         self.status.set(f"Adding {translation} verses...")
@@ -140,8 +141,11 @@ class VerseReferencerPanel(ToolPanel):
                                             initialfile=suggested,
                                             filetypes=[("Text files", "*.txt")])
         if path:
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(result)
+            try:
+                write_text(path, result)
+            except OSError as e:
+                show_error(f"Couldn't save the file:\n{e}")
+                return
             self.status.set(f"Saved {path}")
 
     def clear(self):

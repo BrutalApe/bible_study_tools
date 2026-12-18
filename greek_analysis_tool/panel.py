@@ -74,6 +74,12 @@ class GreekAnalysisPanel(ToolPanel):
 
     def build(self):
         self.configure(padding=0)       # GreekView has its own padding
+        if not getattr(self, "_connected", False):
+            # Once only: build() runs again when the database arrives, and a
+            # second subscribe() would make everything happen twice.
+            self._connected = True
+            self.app.subscribe(DATABASE_MESSAGE, self.database_arrived)
+            self.app.subscribe(hl.MESSAGE, self.highlights_changed)
         try:
             db = self.database()
         except FileNotFoundError:
@@ -86,14 +92,13 @@ class GreekAnalysisPanel(ToolPanel):
                        "download it (about 10 MB) or build it from the source files.",
                   wrap=520)
             button_row(box, [("Set up the database...", lambda: open_setup(self.app))])
-            self.app.subscribe(DATABASE_MESSAGE, self.database_arrived)
             return
-        self.view = GreekView(self, db)
+        self.view = GreekView(self, db, fonts=(themes.ui_font(11),
+                                               themes.ui_font(10, bold=True)))
         self.view.on_row_menu = self.show_word_menu
         self.view.enable_highlights(self)
-        self.app.subscribe(hl.MESSAGE, self.view.highlights_changed)
-        for sequence, func in self.view.shortcuts().items():
-            self.bind_key(sequence, func)
+        for sequence, func in self.view.shortcuts().items():   # once: the view is
+            self.bind_key(sequence, func)                         # only ever made once
 
     def database_arrived(self):
         """Setup just installed the database: swap the message for the tool."""
@@ -103,12 +108,13 @@ class GreekAnalysisPanel(ToolPanel):
             self.build()
             self.on_theme(themes.current())
 
+    def highlights_changed(self):
+        if self.view:
+            self.view.highlights_changed()
+
     def on_theme(self, colors):
         if self.view:
-            self.view.set_colors(alt_row=colors["alt_row"], not_na=colors["warning"],
-                                 muted=colors["muted"], heading=colors["heading"],
-                                 heading_fg=colors["heading_fg"], select=colors["select"],
-                                 select_fg=colors["select_fg"])
+            self.view.set_colors(alt_row=colors["alt_row"], not_na=colors["warning"])
             self.view.set_highlight_colors(
                 {c: hl.color_value(c, colors) for c in range(len(hl.COLORS))})
 

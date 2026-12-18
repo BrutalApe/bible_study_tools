@@ -19,6 +19,7 @@ from toolkit.blocks import (ask_yes_no, button_row, group, label, labeled_entry,
 from . import checks
 
 DATABASE_MESSAGE = "database installed"     # app.publish() when the database arrives
+KEY_MESSAGE = "api key changed"             # app.publish() when the key is saved or removed
 API_SIGNUP = "https://api.bible"
 
 
@@ -50,12 +51,11 @@ class SetupWindow:
 
         if first_time:
             label(page, "Welcome! Before you start, here are a few things to set up. "
-                        "You can come back here any time from Tools > Setup...", wrap=560)
-            ttk.Frame(page, height=8).pack()
+                        "You can come back here any time from Tools > Setup...", wrap=540)
 
         # 1. The Greek word database
         box = group(page, "1. Greek word database (needed by the Greek Analysis tool)",
-                    fill="x", pady=(0, 10))
+                    fill="x", pady=(8, 10))
         self.db_status, self.db_label = self._status(box)
         buttons = [("Download", self.download)]
         if checks.sources_present():     # only in a copy with the STEPBible files
@@ -76,7 +76,7 @@ class SetupWindow:
         label(box, "Without a key, the Verse Referencer uses the ASV, which works "
                    "offline. A free key comes from:", wrap=540)
         ttk.Style().configure("Link.TLabel", foreground=themes.current()["field_fg"],
-                              font=("Segoe UI", 9, "underline"))
+                              font=themes.ui_font(underline=True))
         link = ttk.Label(box, text=API_SIGNUP, cursor="hand2", style="Link.TLabel")
         link.pack(anchor="w")
         link.bind("<Button-1>", lambda e: webbrowser.open(API_SIGNUP))
@@ -91,7 +91,7 @@ class SetupWindow:
                    "window and run one of these:", wrap=540)
         ttk.Label(box, text="PowerShell:      $env:APIBIBLE_KEY\n"
                             "Command Prompt:  echo %APIBIBLE_KEY%",
-                  font=("Consolas", 9), justify="left").pack(anchor="w", padx=(12, 0))
+                  font=themes.code_font(), justify="left").pack(anchor="w", padx=(12, 0))
 
         # 3. The folder
         box = group(page, "3. This folder", fill="x", pady=(0, 10))
@@ -116,7 +116,7 @@ class SetupWindow:
     def _status(parent):
         var = tk.StringVar()
         widget = ttk.Label(parent, textvariable=var, wraplength=540,
-                           font=("Segoe UI", 9, "bold"))
+                           font=themes.ui_font(bold=True))
         widget.pack(anchor="w", pady=(0, 4))
         return var, widget
 
@@ -219,6 +219,7 @@ class SetupWindow:
             return
         self.key_entry.set("")
         self.refresh()
+        self.app.publish(KEY_MESSAGE)          # the Verse Referencer's note
 
     def test_key(self):
         key = self.key_entry.get().strip() or checks.api_key()
@@ -248,6 +249,7 @@ class SetupWindow:
             except (OSError, ImportError) as e:
                 show_error(f"Couldn't remove the key ({e}).", "Setup")
             self.refresh()
+            self.app.publish(KEY_MESSAGE)
 
     # ---- closing ---------------------------------------------------------
 

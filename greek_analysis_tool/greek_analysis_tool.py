@@ -6,6 +6,7 @@ Strong's number, dictionary form and grammar. Search a chapter or the whole NT.
 Data: STEPBible.org / Tyndale House TAGNT, CC BY 4.0 (bundled as data/nt.sqlite,
 built by build/build_db.py).
 """
+import heapq
 import re
 import sqlite3
 import sys
@@ -15,16 +16,32 @@ from pathlib import Path
 APP_NAME = "Greek Analysis Tool"
 MAX_RESULTS = 2000   # rows shown for a whole-NT search; the Treeview gets slow beyond this
 
-# (column key, heading, width) for the word table
+# (column key, heading, a long value) for the word table. Each column is as
+# wide as its heading, its long value and the longest text it shows, measured
+# in the table's font (GreekView.fit_columns), so nothing is cut off whatever
+# the font, screen or chapter.
 COLUMNS = [
-    ("ref", "Ref", 90), ("greek", "Greek", 140), ("translit", "Translit", 120),
-    ("english", "English", 160), ("strongs", "Strong's", 80), ("strongs_gloss", "Gloss", 170),
-    ("lemma", "Dictionary form", 130), ("grammar", "Grammar", 100),
-    ("grammar_full", "Grammar (full)", 380),
+    ("ref", "Ref", "28:20"), ("greek", "Greek", "ἐξεπλήσσοντο"),
+    ("translit", "Translit", "exeplēssonto"), ("english", "English", "they were amazed"),
+    ("strongs", "Strong's", "G1537+G4012"), ("strongs_gloss", "Gloss", "to amaze, be astonished"),
+    ("lemma", "Dictionary form", "ἐκπλήσσω"), ("grammar", "Grammar", "V-IPI-3P"),
+    ("grammar_full", "Grammar (full)", "Verb, Imperfect, Passive, Indicative, 3rd, Plural"),
 ]
+REF_WITH_BOOK = "2 Thessalonians 28:20"   # the Ref column's long value in a whole-NT list
+STRETCH = "grammar_full"                  # the column that takes any spare width
 
 # Search field label -> how to match it
 SEARCH_FIELDS = ["Any field", "Greek", "Dictionary form", "English", "Strong's number", "Gloss", "Grammar"]
+
+
+def system_font(size, bold=False):
+    """The system's normal font (TkDefaultFont: Segoe UI on Windows) at this
+    size. Never a font named by family, which only some systems have. (A host
+    with fonts of its own, like Bible Study's toolkit, passes those instead.)"""
+    from tkinter import font as tkfont
+    font = tkfont.nametofont("TkDefaultFont").copy()
+    font.configure(size=size, weight="bold" if bold else "normal")
+    return font
 
 
 def resource_path(rel):
@@ -184,6 +201,11 @@ class GreekView:
     its own window (run_gui below) or as a tab in the Bible Study program
     (panel.py). It never creates a Tk() window or calls mainloop().
 
+    fonts: (row font, heading font) for the table; the system's own font,
+    a little bigger, if None. Colors come from the host: set_colors(), and
+    the named styles "Greek.Treeview", "Greek.Treeview.Heading",
+    "Muted.TLabel" and "Warning.TLabel" (run_gui sets them for its window).
+
     Hook a host program can set:
       on_row_menu(event, (book, chapter, verse))  right-click on a word row
                                                   (selected_word() has the word)
@@ -201,7 +223,7 @@ class GreekView:
     and set_highlight_colors({color: background}) sets the row colors.
     """
 
-    def __init__(self, parent, db):
+    def __init__(self, parent, db, fonts=None):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
@@ -209,7 +231,7 @@ class GreekView:
         self.on_row_menu = None
         self.highlights = None   # see enable_highlights()
         self.cb_highlight = None
-        self._style()
+        self._style(fonts)
 
         self.book_names = [name for _id, name, _n in db.books]
         self.book_by_name = {name: (bid, n) for bid, name, n in db.books}
@@ -230,18 +252,18 @@ class GreekView:
         self.set_chapters()
         self.refresh()
 
-    def _style(self):
+    def _style(self, fonts):
         # Named styles ("Greek.Treeview") only change this table, not every
-        # table in a program that has several tools.
+        # table in a program that has several tools. Kept on self: Tk forgets
+        # a font as soon as Python no longer holds it.
+        self.row_font, self.heading_font = fonts or (system_font(11),
+                                                     system_font(10, bold=True))
         style = self.ttk.Style()
-        style.configure("Greek.Treeview", rowheight=28, font=("Segoe UI", 11))
-        style.configure("Greek.Treeview.Heading", font=("Segoe UI", 10, "bold"))
-        style.map("Greek.Treeview", background=[("selected", "#306998")])
-        # The Windows themes ("vista", used by the Bible Study window) ignore a
-        # heading background, so white heading text would be invisible there.
-        if style.theme_use() not in ("vista", "xpnative", "winnative"):
-            style.configure("Greek.Treeview.Heading", background="#0a1b2e", foreground="white")
-            style.map("Greek.Treeview.Heading", background=[("active", "#1d3557")])
+        # Rows as tall as the font needs: a fixed height cuts the text off on
+        # a high-DPI screen, where fonts grow with the scaling.
+        style.configure("Greek.Treeview", font=self.row_font,
+                        rowheight=self.row_font.metrics("linespace") + 6)
+        style.configure("Greek.Treeview.Heading", font=self.heading_font)
 
     def _build(self):
         ttk, parent = self.ttk, self.parent
@@ -285,10 +307,11 @@ class GreekView:
         status.pack(side="bottom", fill="x")
         ttk.Label(status, textvariable=self.v_status).pack(side="left")
         self.lbl_credit = ttk.Label(status, text="Data: STEPBible.org / Tyndale House, CC BY 4.0",
-                                    foreground="#555")
+                                    style="Muted.TLabel")
         self.lbl_credit.pack(side="right")
+        # In the theme's warning color, like the words it explains
         self.lbl_nonna = ttk.Label(status, text="Brown text = not in Nestle-Aland   ",
-                                   foreground="#8a5a00")
+                                   style="Warning.TLabel")
         self.lbl_nonna.pack(side="right")
 
         # --- table
@@ -297,9 +320,9 @@ class GreekView:
         keys = [c[0] for c in COLUMNS]
         tree = self.tree = ttk.Treeview(frame, columns=keys, show="headings",
                                         style="Greek.Treeview")
-        for key, heading, width in COLUMNS:
+        for key, heading, _long in COLUMNS:
             tree.heading(key, text=heading)
-            tree.column(key, width=width, anchor="w", stretch=(key == "grammar_full"))
+            tree.column(key, anchor="w", stretch=(key == STRETCH))
         ysb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         xsb = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
         tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
@@ -308,8 +331,7 @@ class GreekView:
         xsb.grid(row=1, column=0, sticky="ew")
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        tree.tag_configure("alt", background="#f1f4f8")
-        tree.tag_configure("nonna", foreground="#8a5a00")
+        self.fit_columns([], show_book=False)
 
         # --- behaviour
         self.cb_book.bind("<<ComboboxSelected>>", lambda e: (self.set_chapters(), self.refresh()))
@@ -395,19 +417,26 @@ class GreekView:
         tags = (f"hl{colors[0]}",) if colors else (("alt",) if shade else ())
         return tags + (() if row[12] else ("nonna",))
 
-    def set_colors(self, alt_row, not_na, muted, heading, heading_fg, select, select_fg):
-        """Recolor the parts this view colors itself, for a host program
-        with color themes (the Bible Study window calls this)."""
-        style = self.ttk.Style()
-        style.configure("Greek.Treeview.Heading", background=heading, foreground=heading_fg)
-        style.map("Greek.Treeview.Heading", background=[("active", select)],
-                  foreground=[("active", select_fg)])
-        style.map("Greek.Treeview", background=[("selected", select)],
-                  foreground=[("selected", select_fg)])
+    def set_colors(self, alt_row, not_na):
+        """Color the rows: every other verse's background (alt_row), and the
+        text of words not in Nestle-Aland (not_na). The host calls this, and
+        again when its colors change (a theme)."""
         self.tree.tag_configure("alt", background=alt_row)
         self.tree.tag_configure("nonna", foreground=not_na)
-        self.lbl_credit.configure(foreground=muted)
-        self.lbl_nonna.configure(foreground=not_na)
+
+    def fit_columns(self, rows, show_book):
+        """Make each column as wide as its heading, its long value (COLUMNS)
+        and the longest of its values in rows, measured in the table's fonts.
+        Only the longest few values are measured, so a long list is quick."""
+        columns = list(zip(*rows)) if rows else [()] * len(COLUMNS)
+        for (key, heading, long), values in zip(COLUMNS, columns):
+            if key == "ref" and show_book:
+                long = REF_WITH_BOOK
+            texts = [long] + heapq.nlargest(10, (str(v) for v in values), key=len)
+            width = max([self.heading_font.measure(heading)]
+                        + [self.row_font.measure(t) for t in texts]) + 16
+            # The stretching column may grow, but not shrink below its text.
+            self.tree.column(key, width=width, minwidth=width if key == STRETCH else 20)
 
     # ---- keyboard shortcuts: the host window binds these -----------------
 
@@ -437,16 +466,19 @@ class GreekView:
         self.row_refs.clear()
         self.row_data.clear()
         last_verse, shade = None, False
+        shown = []
         for row in rows:
             vals = list(row_values(row))
             if show_book:
                 vals[0] = f"{row[0]} {vals[0]}"
+            shown.append(vals)
             verse = (row[1], row[2], row[3])
             if verse != last_verse:
                 shade, last_verse = not shade, verse
             item = tree.insert("", "end", values=vals, tags=self._tags(row, shade))
             self.row_refs[item] = (row[0], row[2], row[3])
             self.row_data[item] = row
+        self.fit_columns(shown, show_book)
 
     def refresh(self, *_):
         db, tree = self.db, self.tree
@@ -457,7 +489,6 @@ class GreekView:
         filtered = bool(text) or only is not None
         nt = self.v_scope.get() == "nt" and filtered
         tree.heading("ref", text="Book ch:v" if nt else "Ref")
-        tree.column("ref", width=170 if nt else 90)
         if nt:
             rows, total = db.search(text, self.v_field.get(), include_non_na=self.v_non_na.get(),
                                     only=only)
@@ -568,9 +599,18 @@ def run_gui(db):
     root.title(APP_NAME)
     root.geometry("1400x800")
     root.minsize(900, 500)
-    ttk.Style().theme_use("clam")
+    style = ttk.Style()
+    style.theme_use("clam")
 
+    # The stand-alone window's own colors (it has no color themes; in Bible
+    # Study they come from the theme instead).
+    style.configure("Greek.Treeview.Heading", background="#0a1b2e", foreground="white")
+    style.map("Greek.Treeview.Heading", background=[("active", "#1d3557")])
+    style.map("Greek.Treeview", background=[("selected", "#306998")])
+    style.configure("Muted.TLabel", foreground="#555555")
+    style.configure("Warning.TLabel", foreground="#8a5a00")
     view = GreekView(root, db)
+    view.set_colors(alt_row="#f1f4f8", not_na="#8a5a00")
     for sequence, func in view.shortcuts().items():
         root.bind(sequence, lambda e, f=func: f())
     root.mainloop()

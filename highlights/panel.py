@@ -38,7 +38,7 @@ class HighlightsPanel(ToolPanel):
 
         box = group(self, "Colors")
         label(box, "Tick the colors to list. Type a name to say what a color means "
-                   "(press Enter to save it).", wrap=700)
+                   "(press Enter to save it).", wrap="fit")
         grid = ttk.Frame(box)
         grid.pack(anchor="w", pady=(4, 0))
         s = hl.store(self.app)

@@ -43,9 +43,10 @@ SETTING_TRANSLATION = "verse_referencer.translation"
 # The Greek word database
 # --------------------------------------------------------------------------
 
-def database_ok(path=DB_PATH):
+def database_ok(path=None):
     """(True, message) if the database is there and can be read, else
-    (False, the reason)."""
+    (False, the reason). path: DB_PATH if None (read now: tests change it)."""
+    path = path or DB_PATH
     if not os.path.exists(path):
         return False, "Not installed."
     try:
@@ -76,12 +77,14 @@ class DownloadError(Exception):
     """Downloading or installing failed. The message is written for the user."""
 
 
-def download_database(progress=None, cancelled=None, info=None, dest=DB_PATH):
-    """Download the database zip, check it, and install it at dest.
+def download_database(progress=None, cancelled=None, info=None, dest=None):
+    """Download the database zip, check it, and install it at dest (DB_PATH
+    if None).
 
     progress(done_bytes, total_bytes) is called as it goes, and cancelled()
     is asked between chunks (return True to stop). Runs in a background
     thread, so neither may touch widgets. Raises DownloadError."""
+    dest = dest or DB_PATH
     info = info or download_info()
     if not info:
         raise DownloadError("This copy of the program doesn't say where to download "
@@ -224,17 +227,19 @@ def mask(key):
 # The program's folder
 # --------------------------------------------------------------------------
 
-def folder_writable(folder=ROOT):
-    """(True, message) if settings, highlights and notes can be saved here."""
+def folder_writable(folder=None):
+    """(True, message) if highlights can be saved here. (Settings are kept
+    in the user's settings folder: toolkit/settings.py.)"""
+    folder = folder or ROOT
     try:
         fd, path = tempfile.mkstemp(dir=folder, prefix=".write_test_")
         os.close(fd)
         os.remove(path)
-        return True, "Settings and highlights can be saved here."
+        return True, "Highlights can be saved here."
     except OSError as e:
-        return False, (f"This folder can't be written to ({e.strerror}), so settings and "
-                       "highlights won't be saved. Move the program to a folder of your "
-                       "own, such as Documents.")
+        return False, (f"This folder can't be written to ({e.strerror}), so highlights "
+                       "won't be saved. Move the program to a folder of your own, such "
+                       "as Documents.")
 
 
 # --------------------------------------------------------------------------

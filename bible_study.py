@@ -6,9 +6,14 @@ Run:  py bible_study.py   (or double-click Start Bible Study.bat)
 The first time, a Setup window helps install the Greek word database and,
 optionally, an API.Bible key (see first_run/). Tools > Setup... reopens it.
 
-To add a tool: write a ToolPanel subclass (copy template_tool.py from the
-sample_gui folder's toolkit), import it below and add it to TOOLS. The guide
-(TKINTER_GUIDE.md) is in the sample_gui folder too.
+To add a tool: write a ToolPanel subclass (copy toolkit/template_tool.py),
+import it below and add it to TOOLS. TKINTER_GUIDE.md, in the sample_gui
+folder the toolkit comes from, explains the pieces.
+
+Settings (theme, window position, tool choices) are kept in the user's
+settings folder: %APPDATA%\\bible_study\\settings.json on Windows. The first
+time, an older settings.json next to this file is read from (never changed).
+Highlights and error_log.txt stay next to this file.
 """
 
 import os
@@ -23,6 +28,7 @@ from highlights.panel import HighlightsPanel
 from notes.panel import NotesPanel
 from toolkit.app import ToolApp
 from toolkit.blocks import show_error
+from toolkit.settings import Settings
 from verse_referencer.panel import VerseReferencerPanel
 
 # Every tool in the Tools menu, in menu order. The order also sets the order
@@ -41,8 +47,19 @@ START_TABS = [
     GreekAnalysisPanel,
 ]
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+SETTINGS_NAME = "bible_study"                       # its folder in the user's settings
+OLD_SETTINGS = os.path.join(HERE, "settings.json")  # where older versions kept them
+SETTINGS_FILE = None                                # tests set a file of their own
+ERROR_LOG = os.path.join(HERE, "error_log.txt")
 
-ERROR_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "error_log.txt")
+
+def load_settings():
+    """The program's settings (toolkit/settings.py), read from the user's
+    settings folder, or the first time from the old file next to this one."""
+    if SETTINGS_FILE:
+        return Settings(path=SETTINGS_FILE)
+    return Settings(SETTINGS_NAME, old=[OLD_SETTINGS])
 
 
 def log_errors_without_console():
@@ -59,19 +76,33 @@ def log_errors_without_console():
     return True
 
 
+def make_app(host=None):
+    """The window with its start-up tabs, not yet running (tests use this).
+    host: where to build it (toolkit/hosting.py); a window of its own if None."""
+    app = ToolApp("Bible Study", TOOLS, host=host, settings=load_settings(),
+                   menu_items=[("Setup...", lambda: open_setup(app))])
+    for tool in START_TABS:
+        app.open_tab(tool)
+    app.notebook.select(0)      # start on the first tab
+    return app
+
+
+def hosted_gui(host):
+    """For a program that hosts others (IPRing): Bible Study in the area the
+    host gives it. Setup isn't offered at the start here; it's in the Tools
+    menu."""
+    return make_app(host=host)
+
+
 def main():
     no_console = log_errors_without_console()
-    app = ToolApp("Bible Study", TOOLS,
-                   menu_items=[("Setup...", lambda: open_setup(app))])
+    app = make_app()
     if no_console:
         def report(exc_type, exc, tb):       # an error inside a button, menu...
             traceback.print_exception(exc_type, exc, tb)
             show_error(f"Something went wrong: {exc}\n\nThe details were saved in "
                        f"{ERROR_LOG}.")
         app.root.report_callback_exception = report
-    for tool in START_TABS:
-        app.open_tab(tool)
-    app.notebook.select(0)      # start on the first tab
     if checks.needs_setup(app.settings):
         app.root.after(300, lambda: open_setup(app, first_time=True))
     app.run()

@@ -9,7 +9,7 @@ Five kinds of highlight, each with one of ten colors:
     a Greek word everywhere         every word with Strong's number G26 (ἀγάπη),
                                     whatever its form
 
-They are saved in highlights.json next to settings.json. Every tool shares
+They are saved in highlights.json next to bible_study.py. Every tool shares
 one store (store(app)); after a change, change() saves it and publishes the
 "highlights changed" message so open tools can redraw:
 
@@ -120,13 +120,13 @@ class HighlightStore:
     (store() shows it once).
     """
 
-    def __init__(self, path=HIGHLIGHTS_FILE):
-        self.path = path
+    def __init__(self, path=None):
+        self.path = path or HIGHLIGHTS_FILE   # read now, not at import: tests change it
         self.items = {}                  # key -> dict (see set())
         self.names = [""] * len(COLORS)
         self.problem = None
         self._can_save = True
-        if os.path.exists(path):
+        if os.path.exists(self.path):
             self._load()
 
     def _load(self):
