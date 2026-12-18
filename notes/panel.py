@@ -118,23 +118,28 @@ class NotesPanel(ToolPanel):
         Returns True if saved."""
         if not self.path:
             return self.save_as()
-        content = get_text(self.text)
-        try:
-            write_text(self.path, content)
-        except OSError as e:
-            show_error(f"Couldn't save the file:\n{e}")
-            return False
-        self.saved_text = content
-        self.update_title()
-        self.status.set(f"Saved {os.path.basename(self.path)}")
-        return True
+        return self._write(self.path)
 
     def save_as(self):
         path = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=FILETYPES)
         if not path:
             return False
-        self.path = path
-        return self.save()
+        return self._write(path)
+
+    def _write(self, path):
+        """Save the notes to path. Only once that worked do they belong to
+        it: after a failed Save as..., Save still goes to the file they came
+        from. Returns True if saved."""
+        content = get_text(self.text)
+        try:
+            write_text(path, content)
+        except OSError as e:
+            show_error(f"Couldn't save the file:\n{e}")
+            return False
+        self.path, self.saved_text = path, content
+        self.update_title()
+        self.status.set(f"Saved {os.path.basename(path)}")
+        return True
 
     # ---- tool life cycle -------------------------------------------------
 

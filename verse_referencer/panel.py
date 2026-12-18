@@ -25,6 +25,17 @@ SETTING = "verse_referencer.translation"
 RUN = "Add verses  (Ctrl+Enter)"
 
 
+def default_translation():
+    """The translation to start on when the user hasn't picked one: the
+    usual one (NASB95) if there's an API.Bible key for it, otherwise one
+    that works offline (ASV), so a first run without a key just works."""
+    choices = bible_refs.usable_translations()
+    offline = [name for name in choices if bible_refs.TRANSLATIONS[name].get("bible_file")]
+    default = bible_refs.DEFAULT_TRANSLATION
+    if default in choices and (default in offline or os.environ.get("APIBIBLE_KEY")):
+        return default
+    return offline[0] if offline else choices[0]
+
 
 class VerseReferencerPanel(ToolPanel):
     title = "Verse Referencer"
@@ -36,15 +47,14 @@ class VerseReferencerPanel(ToolPanel):
         self.path = file_picker(top, "Text file:", on_pick=self.load_file)
         self.running = False      # True while Add verses works in the background
         choices = bible_refs.usable_translations()
-        start = self.app.settings.get(SETTING, bible_refs.DEFAULT_TRANSLATION)
-        if start not in choices:  # e.g. a translation that was renamed or removed
-            start = (bible_refs.DEFAULT_TRANSLATION
-                     if bible_refs.DEFAULT_TRANSLATION in choices else choices[0])
+        start = self.app.settings.get(SETTING)
+        if start not in choices:  # none picked yet, or one that was renamed or removed
+            start = default_translation()
         self.translation = dropdown(top, "Translation:", choices, value=start,
                                     on_change=self.translation_changed)
         self.key_note = label(top, "", wrap="fit", hide_when_empty=True)
         self.update_key_note()
-        self.app.subscribe(KEY_MESSAGE, self.update_key_note)   # Setup saved or removed it
+        self.app.subscribe(KEY_MESSAGE, self.key_changed)       # Setup saved or removed it
 
         self.buttons = button_row(self, [(RUN, self.add_verses),
                                          ("Save result...", self.save_result),
@@ -81,6 +91,13 @@ class VerseReferencerPanel(ToolPanel):
 
     def translation_changed(self, value):
         self.app.settings[SETTING] = value
+        self.update_key_note()
+
+    def key_changed(self):
+        """Setup saved or removed the key. Until the user picks a translation
+        themselves, follow it: NASB95 with a key, ASV without."""
+        if SETTING not in self.app.settings:
+            self.translation.set(default_translation())
         self.update_key_note()
 
     def update_key_note(self):

@@ -297,6 +297,26 @@ class AppTests(TempFiles):
         self.assertIn("API.Bible", tool.key_note.get())
         self.assertNotIn("Setup", tool.key_note.get())
 
+    def test_translation_follows_the_key_until_one_is_picked(self):
+        """A first run without a key starts on ASV, which works offline, and
+        switches to NASB95 when Setup saves a key, until the user picks one."""
+        tool = self.panel(VerseReferencerPanel)
+        self.assertEqual(tool.translation.get(), "ASV")
+        os.environ[checks.KEY_NAME] = "test-key-1234"         # Save key in Setup
+        self.app.publish(KEY_MESSAGE)
+        self.assertEqual(tool.translation.get(), "NASB95")
+        tool.translation.set("ASV")                           # the user's own choice
+        tool.translation_changed("ASV")
+        os.environ[checks.KEY_NAME] = "another-key-5678"      # a new key in Setup
+        self.app.publish(KEY_MESSAGE)
+        self.assertEqual(tool.translation.get(), "ASV")       # stays as picked
+
+    def test_a_saved_choice_is_kept_without_a_key(self):
+        self.app.settings["verse_referencer.translation"] = "NASB95"
+        tool = self.app.open_tab(VerseReferencerPanel)
+        self.assertEqual(tool.translation.get(), "NASB95")
+        self.assertIn("Setup", tool.key_note.get())           # says how to make it work
+
     def test_verse_referencer_adds_verses_and_remembers_translation(self):
         tool = self.panel(VerseReferencerPanel)
         tool.input.insert("1.0", "Read John 3:16 today.")
@@ -346,6 +366,25 @@ class AppTests(TempFiles):
             notes.open()
         self.assertEqual(notes.text.get("1.0", "end-1c"), "old ’ file")
         self.assertIn("older Windows file", notes.status.get())
+
+    def test_notes_save_as_that_fails_keeps_the_old_file(self):
+        notes = self.panel(NotesPanel)
+        notes.text.insert("1.0", "John 3:16")
+        good = os.path.join(self.dir, "good.txt")
+        with mock.patch("notes.panel.filedialog.asksaveasfilename", return_value=good):
+            self.assertTrue(notes.save_as())
+        notes.text.insert("end", " more")
+        missing = os.path.join(self.dir, "no such folder", "bad.txt")
+        with mock.patch("notes.panel.filedialog.asksaveasfilename", return_value=missing):
+            self.assertFalse(notes.save_as())
+        self.assertTrue(any("Couldn't save" in e for e in self.errors))
+        self.assertEqual(notes.path, good)                    # not the file that failed
+        pump(self.app, 0.6)                                    # the title follows the typing
+        self.assertEqual(notes.file_label.get(), good)
+        self.assertEqual(self.app.notebook.tab(notes, "text"), "good.txt *")
+        self.assertTrue(notes.save())                         # Ctrl+S: back to good.txt
+        with open(good, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "John 3:16 more")
 
     def test_actions_and_highlights_reach_every_tool(self):
         notes = self.panel(NotesPanel)
