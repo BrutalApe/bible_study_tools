@@ -44,6 +44,27 @@ def system_font(size, bold=False):
     return font
 
 
+def open_read_only(path):
+    """Open an SQLite file read-only, whatever its name. In SQLite's "file:"
+    names, #, ? and % mean something (a folder called "Study #2" would end
+    the name at the #, and a different file would be opened), so they're
+    written as %23, %3f and %25. The rest, backslashes and network paths
+    included, is passed as it is."""
+    name = str(path).replace("%", "%25").replace("?", "%3f").replace("#", "%23")
+    return sqlite3.connect(f"file:{name}?mode=ro", uri=True)
+
+
+class DatabaseUnusable(Exception):
+    """The word database file is there but can't be used: damaged, cut
+    short, or not a word database at all. reason is SQLite's own words."""
+
+    def __init__(self, path, reason):
+        super().__init__(f"The word database at {path} can't be read ({reason}). To replace "
+                         "it, start Bible Study and choose Tools > Setup..., or run "
+                         "build/build_db.py.")
+        self.reason = reason
+
+
 def resource_path(rel):
     """Path to a bundled file, both when run as a script and from a PyInstaller build."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -72,12 +93,22 @@ class WordDB:
                 "(Start Bible Study.bat) and choose Tools > Setup..., or run build/build_db.py.")
         # Copy the whole database into memory: searches scan every word, and memory is much faster
         # than disk (especially a PyInstaller one-file build, which runs from a temp folder).
-        disk = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
-        self.db = sqlite3.connect(":memory:")
-        disk.backup(self.db)
-        disk.close()
-        self.books = self.db.execute("SELECT id, name, chapters FROM books ORDER BY id").fetchall()
-        self.meta = dict(self.db.execute("SELECT key, value FROM meta"))
+        try:
+            disk = open_read_only(path)
+            try:
+                self.db = sqlite3.connect(":memory:")
+                disk.backup(self.db)
+            finally:
+                disk.close()
+            self.books = self.db.execute("SELECT id, name, chapters FROM books ORDER BY id").fetchall()
+            self.meta = dict(self.db.execute("SELECT key, value FROM meta"))
+            # Every column the screen shows is there (a word, if any, can be read).
+            self.db.execute(f"SELECT {self.WORD_COLS} FROM words w JOIN books b "
+                            "ON b.id = w.book_id LIMIT 1").fetchall()
+        except sqlite3.Error as e:          # damaged, cut short, or another kind of file
+            raise DatabaseUnusable(path, e) from e
+        if not self.books:
+            raise DatabaseUnusable(path, "it has no books")
 
     def has_verse(self, book_id, chapter, verse, include_non_na=False):
         """True if the verse has any words (only Nestle-Aland ones unless
@@ -619,7 +650,7 @@ def run_gui(db):
 def main():
     try:
         db = WordDB()
-    except FileNotFoundError as e:
+    except (FileNotFoundError, DatabaseUnusable) as e:
         try:
             import tkinter.messagebox as mb
             mb.showerror(APP_NAME, str(e))

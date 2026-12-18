@@ -128,7 +128,8 @@ class TempFiles(unittest.TestCase):
                 (checks, "ROOT", self.dir),
                 (checks, "_saved_key", lambda: ""),            # never the real key
                 (greek_panel, "WordDB", lambda: greek.WordDB(self.db_path)),
-                (GreekAnalysisPanel, "_db", None)):            # loaded once per test
+                (GreekAnalysisPanel, "_db", None),             # loaded once per test
+                (GreekAnalysisPanel, "_db_problem", None)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -183,6 +184,30 @@ class LogicTests(TempFiles):
         self.assertIn("damaged", s.problem)
         self.assertEqual(s.items, {})
         self.assertEqual(len([n for n in os.listdir(self.dir) if ".damaged-" in n]), 1)
+
+    def test_database_with_odd_characters_in_its_path(self):
+        """#, % and ? mean something in SQLite's file: names. A folder named
+        with them used to make the check read another file (or make one)."""
+        name = "Study #2 100%" + ("" if os.name == "nt" else " ?")   # no ? on Windows
+        folder = os.path.join(self.dir, name)
+        os.makedirs(folder)
+        path = os.path.join(folder, "nt.sqlite")
+        make_word_db(path)
+        ok, message = checks.database_ok(path)
+        self.assertEqual((ok, message), (False, "The file is incomplete (27 books, 8 words)."))
+        self.assertEqual(sorted(os.listdir(self.dir)), [name])           # no stray files
+        self.assertEqual(len(greek.WordDB(path).books), 27)
+
+    def test_damaged_database_is_reported(self):
+        for content in (b"not a database at all" * 100, b""):     # junk, and no tables
+            with open(self.db_path, "wb") as f:
+                f.write(content)
+            ok, message = checks.database_ok()
+            self.assertFalse(ok)
+            self.assertIn("can't be read", message)
+            with self.assertRaises(greek.DatabaseUnusable) as caught:
+                greek.WordDB(self.db_path)
+            self.assertIn("can't be read", str(caught.exception))
 
     def test_setup_checks_use_the_folders_given(self):
         self.assertEqual(checks.database_ok(), (False, "Not installed."))
@@ -434,6 +459,38 @@ class AppTests(TempFiles):
         self.assertGreaterEqual(width, min(root.winfo_reqwidth(), root.winfo_screenwidth() - 40))
         self.assertGreaterEqual(height, min(root.winfo_reqheight(),
                                             root.winfo_screenheight() - 100))
+
+
+class DamagedDatabaseTests(TempFiles):
+    def test_program_starts_and_explains(self):
+        """A damaged database used to stop the program at start-up (the Greek
+        tab opens first); now the tab says so, and Setup can replace it."""
+        with open(self.db_path, "wb") as f:
+            f.write(b"junk" * 1000)
+        app = bible_study.make_app()
+        self.addCleanup(testing.close_window, app.root)
+        pump(app, 0.1)
+        tool = next(p for p in app.panels if type(p) is GreekAnalysisPanel)
+        self.assertIsNone(tool.view)
+        shown = [testing.text_of(w) for w in testing.widgets(tool)]
+        self.assertIn("The Greek word database can't be read", shown)
+        self.assertTrue(checks.needs_setup(app.settings))
+        john = make_reference("John", 3, 16)
+        self.assertNotIn("Open in Greek tool",
+                         [label for label, _f in app.actions_for(KIND, john)])
+
+        # not read again on every right-click: only once Setup installs a new one
+        with mock.patch.object(greek_panel, "WordDB", side_effect=AssertionError("read again")):
+            app.actions_for(KIND, john)
+        app.root.geometry("1200x800")
+        app.notebook.select(tool)
+        pump(app, 0.15)
+        self.assertEqual(testing.layout_problems(app.root), [])
+        os.remove(self.db_path)
+        self.install_database()
+        app.publish(DATABASE_MESSAGE)                      # as Setup does
+        self.assertIsNotNone(tool.view)
+        self.assertIn("Open in Greek tool", [label for label, _f in app.actions_for(KIND, john)])
 
 
 class HostedTests(TempFiles):

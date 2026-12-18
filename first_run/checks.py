@@ -22,6 +22,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
+from greek_analysis_tool.greek_analysis_tool import open_read_only
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GREEK = os.path.join(ROOT, "greek_analysis_tool")
 DB_PATH = os.path.join(GREEK, "data", "nt.sqlite")
@@ -50,7 +52,7 @@ def database_ok(path=None):
     if not os.path.exists(path):
         return False, "Not installed."
     try:
-        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        db = open_read_only(path)            # a # or % in the folder's name is fine
         try:
             words = db.execute("SELECT COUNT(*) FROM words").fetchone()[0]
             books = db.execute("SELECT COUNT(*) FROM books").fetchone()[0]

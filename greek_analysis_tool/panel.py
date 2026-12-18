@@ -19,7 +19,7 @@ from toolkit import themes
 from toolkit.app import ToolPanel
 from toolkit.blocks import button_row, heading, label, popup_menu
 
-from .greek_analysis_tool import GreekView, WordDB
+from .greek_analysis_tool import DatabaseUnusable, GreekView, WordDB
 
 STRONGS_KIND = "strongs"    # app.add_action() kind for a Strong's number, e.g. "26"
 
@@ -27,24 +27,39 @@ STRONGS_KIND = "strongs"    # app.add_action() kind for a Strong's number, e.g. 
 class GreekAnalysisPanel(ToolPanel):
     title = "Greek Analysis"
     _db = None              # the word database, loaded once and shared
+    _db_problem = None      # why it can't be read (DatabaseUnusable), until Setup replaces it
 
     @classmethod
     def database(cls):
+        """The word database. Raises FileNotFoundError while it isn't
+        installed, and DatabaseUnusable while it can't be read. A damaged one
+        isn't read again (every right-click menu asks) until Setup installs
+        another."""
         if cls._db is None:
-            cls._db = WordDB()
+            if cls._db_problem is not None:
+                raise cls._db_problem
+            try:
+                cls._db = WordDB()
+            except DatabaseUnusable as e:
+                cls._db_problem = e
+                raise
         return cls._db
 
     @classmethod
     def chapters(cls):
-        """{book name: number of chapters}, or {} while there's no database
-        (looked up each time, so it starts working once setup installs it)."""
+        """{book name: number of chapters}, or {} while there's no usable
+        database (looked up each time, so it starts working once setup
+        installs it)."""
         try:
             return {name: n for _id, name, n in cls.database().books}
-        except FileNotFoundError:
+        except (FileNotFoundError, DatabaseUnusable):
             return {}
 
     @classmethod
     def register(cls, app):
+        # Setup installed a database: read it, even if the last one was damaged.
+        # (Subscribed before any tab opens, so it runs before database_arrived.)
+        app.subscribe(DATABASE_MESSAGE, lambda: setattr(cls, "_db_problem", None))
         app.add_action(KIND, "Open in Greek tool",
                        lambda ref: cls.open_reference(app, ref),
                        # New Testament books only, and only chapters that exist
@@ -82,15 +97,23 @@ class GreekAnalysisPanel(ToolPanel):
             self.app.subscribe(hl.MESSAGE, self.highlights_changed)
         try:
             db = self.database()
-        except FileNotFoundError:
+        except (FileNotFoundError, DatabaseUnusable) as problem:
+            # Not there yet, or damaged: say so instead of the tool (the
+            # program must still start, so that Setup can put it right).
             self.view = None
             box = ttk.Frame(self, padding=30)
             box.pack(anchor="n")
-            heading(box, "The Greek word database isn't installed yet")
-            label(box, "The Greek Analysis tool needs it: every word of the Greek New "
-                       "Testament with its grammar and Strong's number. Setup can "
-                       "download it (about 10 MB) or build it from the source files.",
-                  wrap=520)
+            if isinstance(problem, DatabaseUnusable):
+                heading(box, "The Greek word database can't be read")
+                label(box, "The file is there, but it's damaged or incomplete "
+                           f"({problem.reason}). Setup can download it again (about "
+                           "10 MB) or build it from the source files.", wrap=520)
+            else:
+                heading(box, "The Greek word database isn't installed yet")
+                label(box, "The Greek Analysis tool needs it: every word of the Greek New "
+                           "Testament with its grammar and Strong's number. Setup can "
+                           "download it (about 10 MB) or build it from the source files.",
+                      wrap=520)
             button_row(box, [("Set up the database...", lambda: open_setup(self.app))])
             return
         self.view = GreekView(self, db, fonts=(themes.ui_font(11),
