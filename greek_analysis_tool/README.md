@@ -47,4 +47,4 @@ This reads the STEPBible files in `build\source\` and writes `data\nt.sqlite` (a
 
 ## Data licence
 
-STEPBible data is CC BY 4.0. The attribution must stay with the app. It is shown in the status bar and the About box, and is also in `NOTICE.txt`.
+STEPBible data is CC BY 4.0. The attribution must stay with the app. It is shown in the status bar and the About box, and is also in `NOTICE.txt`. STEPBible asks to be credited as "STEP Bible", linked to www.STEPBible.org.

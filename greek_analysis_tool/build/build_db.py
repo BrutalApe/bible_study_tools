@@ -14,9 +14,9 @@ from parse_tagnt import BOOKS, iter_words, load_morph  # noqa: E402
 OUT = Path(__file__).parent.parent / "data" / "nt.sqlite"
 
 ATTRIBUTION = (
-    "Greek text, translations and grammar: Translators Amalgamated Greek NT (TAGNT) and "
-    "TEGMC morphology codes, by Tyndale House, Cambridge and STEPBible.org, licensed CC BY 4.0. "
-    "Source: https://STEPBible.github.io/STEPBible-Data/"
+    "Greek text, translations and grammar: STEP Bible (www.STEPBible.org). Translators "
+    "Amalgamated Greek NT (TAGNT) and TEGMC morphology codes, by Tyndale House, Cambridge and "
+    "STEPBible.org, licensed CC BY 4.0. Source: https://github.com/STEPBible/STEPBible-Data"
 )
 CHANGES = (
     "Changes from the source: reformatted into a database; grammar codes expanded into words "
