@@ -40,7 +40,7 @@ The tables have one row per Greek word, with its BSB English and that English's 
 
 | Table | What it holds |
 |---|---|
-| `bsb_words` | The BSB text in pieces, one per Greek word it translates, in English order: `before` + `text` + `after`. `text` keeps the BSB's `[supplied]` and `{implied}` marks. Section headings and paragraph starts are on the piece they come before. Verse numbers are the BSB's own. |
+| `bsb_words` | The BSB text in pieces, one per Greek word it translates, in English order: `before` + `text` + `after`, with a space between pieces except after a dash (the BSB closes up its dashes: "heaven—the Son"). `text` keeps the BSB's `[supplied]` and `{implied}` marks. Section headings and paragraph starts are on the piece they come before. Verse numbers are the BSB's own. |
 | `bsb_links` | Which `words` row(s) each piece translates. `merged` is 1 for a Greek word whose meaning is folded into a neighbour's English (μὴ in "shall not perish"). Untranslated words (often "the") have no link. |
 | `bsb_usage` | How often the BSB translates each Strong's number with each English word: the starting point for linking other translations' words. |
 

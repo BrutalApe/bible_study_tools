@@ -56,6 +56,7 @@ UNTRANSLATED, MERGED = "-", ("vvv", ". . .")
 REF = re.compile(r"^(.+) (\d+):(\d+)$")
 TAG = re.compile(r"<[^>]*>")
 OPENING = "([“‘"
+DASHES = ("—", "–")        # closed up against the words on both sides, as the BSB prints them
 # No English left once the markers are taken out: a marker row
 MARKERS = re.compile(r"(?<!\S)(?:-|vvv|\. \. \.)(?!\S)")
 
@@ -73,11 +74,13 @@ def _clean(s):
 
 def _punct(s):
     """A punctuation cell: no HTML or brackets ('[’’]' = marks the translators
-    supplied). A dash or '...' keeps a space before it if it had one (' — ');
-    anything else is glued to the word (' ,' -> ',')."""
+    supplied). '...' keeps a space before it if it had one; anything else is
+    glued to the word (' ,' -> ','; ' —' -> '—': the BSB closes up its dashes,
+    and text_of leaves out the space after one)."""
     text = " ".join(TAG.sub("", s).split()).replace("[", "").replace("]", "")   # '’</span>?' -> '’?'
     text = re.sub(r"\s+\)", ")", text)                                          # '. )' -> '.)'
-    spaced = s[:1].isspace() and text.startswith(("—", "–", "...", "…"))
+    text = re.sub(r"\s+([—–])", r"\1", text)                                    # ') —' -> ')—'
+    spaced = s[:1].isspace() and text.startswith(("...", "…"))
     return (" " if spaced else "") + text
 
 
@@ -203,9 +206,14 @@ def chunks(words):
 
 
 def text_of(chunk_list):
-    """The plain English of some chunks, as a reader would see it (marks removed)."""
-    parts = [c.before + re.sub(r"[\[\]{}]", "", c.text) + c.after for c in chunk_list]
-    return re.sub(r"\s+", " ", " ".join(parts)).strip()
+    """The plain English of some chunks, as a reader would see it (marks
+    removed): a space between chunks, except after a dash."""
+    out = ""
+    for c in chunk_list:
+        if out and not out.endswith(DASHES):
+            out += " "
+        out += c.before + re.sub(r"[\[\]{}]", "", c.text) + c.after
+    return re.sub(r"\s+", " ", out).strip()
 
 
 # ---------------------------------------------------------------------------

@@ -112,6 +112,22 @@ class ReadAndRebuildTests(unittest.TestCase):
         self.assertEqual(self.text(("John", 3, 3)), "Jesus replied, “Truly, you are right.”")
         self.assertEqual(self.text(("Matthew", 1, 23)), "Immanuel (which means, “God with us”).")
 
+    def test_dashes_closed_up(self):
+        """The BSB prints 'heaven—the Son' and 'about—He', whether or not the
+        tables put a space before the dash."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        bsb = pb.read_bsb(write_tsv(folder, [
+            row(1, 1, "οὐρανοῦ", "3772", "from heaven", verse_id="John 3:13", pnc="—"),
+            row(2, 2, "ὁ", "3588", "the"),
+            row(3, 3, "υἱὸς", "5207", "Son", pnc="."),
+            row(4, 4, "ᾧ", "3739", "you testified about", verse_id="John 3:26", pnc=" —"),
+            row(5, 5, "οὗτος", "3778", "He"),
+            row(6, 6, "βαπτίζει", "907", "is baptizing", pnc=".")]))
+        self.assertEqual(pb.text_of(pb.chunks(bsb[("John", 3, 13)])), "from heaven—the Son.")
+        self.assertEqual(pb.text_of(pb.chunks(bsb[("John", 3, 26)])),
+                         "you testified about—He is baptizing.")
+
     def test_marks_kept_in_stored_text(self):
         texts = [c.text for c in pb.chunks(self.bsb[("John", 3, 3)])]
         self.assertIn("[Jesus] replied", texts)
@@ -293,6 +309,11 @@ class RealDataTests(unittest.TestCase):
                          "who believes in Him shall not perish but have eternal life.")
         self.assertEqual(pb.text_of(pb.chunks(self.bsb[("John", 1, 1)])),
                          "In the beginning was the Word, and the Word was with God, and the Word was God.")
+        # Dashes closed up, as the BSB prints them (checked against biblehub.com/bsb)
+        self.assertIn("from heaven—the Son of Man.",
+                      pb.text_of(pb.chunks(self.bsb[("John", 3, 13)])))
+        self.assertIn("testified about—He is baptizing",
+                      pb.text_of(pb.chunks(self.bsb[("John", 3, 26)])))
 
 
 if __name__ == "__main__":
