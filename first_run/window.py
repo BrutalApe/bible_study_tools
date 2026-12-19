@@ -60,7 +60,7 @@ class SetupWindow:
         buttons = [("Download", self.download)]
         if checks.sources_present():     # only in a copy with the STEPBible files
             label(box, "Download it (about 10 MB), or build it from the STEPBible "
-                       "files in this copy (a few seconds, no internet).", wrap=540)
+                       "files in this copy (under a minute, no internet).", wrap=540)
             buttons.append(("Build from source files", self.build))
         else:
             label(box, "Download it (about 10 MB, one time only).", wrap=540)
@@ -176,7 +176,7 @@ class SetupWindow:
     def build(self):
         self.busy = "build"
         self._working()
-        self.db_status.set("Building the database... this takes a few seconds.")
+        self.db_status.set("Building the database... this takes up to a minute.")
         self.bar.configure(mode="indeterminate")
         self.bar.start(15)
         run_in_background(self.win, checks.build_database,

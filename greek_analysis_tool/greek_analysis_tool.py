@@ -616,9 +616,10 @@ class GreekView:
     def show_about(self):
         from tkinter import messagebox
         db = self.db
-        messagebox.showinfo(f"About {APP_NAME}", "\n\n".join([
+        messagebox.showinfo(f"About {APP_NAME}", "\n\n".join(part for part in [
             db.meta.get("attribution", ""), db.meta.get("changes", ""),
-            f"Database built {db.meta.get('built', 'unknown')}."]))
+            db.meta.get("bsb_attribution", ""), db.meta.get("bsb_changes", ""),   # if built with the BSB
+            f"Database built {db.meta.get('built', 'unknown')}."] if part))
 
 
 def run_gui(db):

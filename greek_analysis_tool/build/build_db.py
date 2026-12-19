@@ -1,5 +1,9 @@
 """Build data/nt.sqlite (the app's bundled database) from the STEPBible files in build/source/.
 
+If build/source/ also has the Berean Standard Bible's bsb_tables.tsv, the BSB
+New Testament and its links from English to Greek words are added too (see
+parse_bsb.py). Without it, the database has the Greek words only.
+
 Usage: python build/build_db.py
 """
 import sqlite3
@@ -9,6 +13,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import parse_bsb  # noqa: E402
 from parse_tagnt import BOOKS, iter_words, load_morph  # noqa: E402
 
 OUT = Path(__file__).parent.parent / "data" / "nt.sqlite"
@@ -80,6 +85,11 @@ def main():
     """)
     db.executemany("INSERT INTO meta VALUES (?,?)", [
         ("attribution", ATTRIBUTION), ("changes", CHANGES), ("built", date.today().isoformat())])
+    if parse_bsb.SOURCE_FILE.exists():
+        bsb_summary = parse_bsb.add_bsb_tables(db, parse_bsb.SOURCE_FILE)
+    else:
+        bsb_summary = (f"BSB: no {parse_bsb.SOURCE_FILE.name} in {parse_bsb.SOURCE_FILE.parent}, "
+                       "so no BSB text or English-to-Greek links")
     db.commit()
     db.execute("VACUUM")
     db.close()
@@ -87,6 +97,7 @@ def main():
     na = sum(r[14] for r in rows)
     print(f"{len(rows)} words ({na} Nestle-Aland) in {len(BOOKS)} books -> {OUT} "
           f"({OUT.stat().st_size / 1e6:.1f} MB)")
+    print(bsb_summary)
 
 
 if __name__ == "__main__":
