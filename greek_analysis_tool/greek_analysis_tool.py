@@ -365,9 +365,9 @@ class GreekView:
         ttk.Label(nav, text="Chapter:").pack(side="left")
         self.cb_chapter = ttk.Combobox(nav, textvariable=self.v_chapter, state="readonly", width=5)
         self.cb_chapter.pack(side="left", padx=(4, 6))
-        self.btn_prev = ttk.Button(nav, text="◄ Prev", width=8, command=lambda: self.step(-1))
+        self.btn_prev = ttk.Button(nav, text="◀ Prev", width=8, command=lambda: self.step(-1))
         self.btn_prev.pack(side="left", padx=2)
-        self.btn_next = ttk.Button(nav, text="Next ►", width=8, command=lambda: self.step(1))
+        self.btn_next = ttk.Button(nav, text="Next ▶", width=8, command=lambda: self.step(1))
         self.btn_next.pack(side="left", padx=2)
         ttk.Checkbutton(nav, text="Include words not in Nestle-Aland (TR / other editions)",
                         variable=self.v_non_na).pack(side="left", padx=(20, 0))

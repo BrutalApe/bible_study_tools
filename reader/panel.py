@@ -161,9 +161,9 @@ class ReaderPanel(ToolPanel):
                                        width=5)
         self.cb_chapter.pack(side="left", padx=(4, 6))
         protect_dropdowns(self.cb_book)
-        self.btn_prev = ttk.Button(nav, text="◄ Prev", width=8, command=lambda: self.step(-1))
+        self.btn_prev = ttk.Button(nav, text="◀ Prev", width=8, command=lambda: self.step(-1))
         self.btn_prev.pack(side="left", padx=2)
-        self.btn_next = ttk.Button(nav, text="Next ►", width=8, command=lambda: self.step(1))
+        self.btn_next = ttk.Button(nav, text="Next ▶", width=8, command=lambda: self.step(1))
         self.btn_next.pack(side="left", padx=2)
         ttk.Label(nav, text=TRANSLATION, style="Muted.TLabel").pack(side="right")
         self.cb_book.bind("<<ComboboxSelected>>",
