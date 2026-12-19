@@ -14,12 +14,13 @@ the arrangement is saved.
 """
 
 import re
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from toolkit import themes
 from toolkit import dock as docking
-from toolkit.blocks import menu_bar, protect_dropdowns, show_error, window_geometry
+from toolkit.blocks import menu_bar, protect_dropdowns, show_error, show_info, window_geometry
 from toolkit.hosting import WindowHost, bind_within, keys_inside, unbind_within
 from toolkit.settings import LAYOUT, Settings
 
@@ -412,15 +413,278 @@ class ToolApp:
 
 # ---- movable tabs (dock.py) ---------------------------------------------------
 
+# Widgets whose contents can scroll: squeezed, they show less, but nothing
+# is cut off. least_size counts them at this size (or less, if they ask for
+# less) wherever they really do scroll (_scrolls): a table, a heading and a
+# few rows.
+SCROLLING = {"Text": (200, 60), "Treeview": (100, 90), "Listbox": (80, 60), "Canvas": (80, 60)}
+
+
+def _scrolls(widget, cls):
+    """(sideways, up and down): can the widget's contents scroll that way, so
+    that squeezing it hides some of them instead of cutting them off?"""
+    def has(option):
+        try:
+            return bool(str(widget.cget(option)))
+        except tk.TclError:
+            return False
+    if cls == "Text":   # wrapped text needs no room sideways; keys reach every line
+        return str(widget.cget("wrap")) != "none" or has("xscrollcommand"), True
+    if cls == "Treeview":
+        return has("xscrollcommand"), True
+    return has("xscrollcommand"), has("yscrollcommand")
+
+
+def _least_table_width(tree):
+    """A table's columns that stretch shrink before it scrolls sideways, as
+    far as their minwidth: one left at Tk's 20 px cuts its text off, so it
+    counts at its width (the toolkit's tables set minwidth: they scroll)."""
+    cut = 0
+    for c in tree.cget("columns"):
+        info = tree.column(c)
+        if info.get("stretch") and int(info.get("minwidth", 0)) <= 20:
+            cut += int(info["width"])
+    return cut
+
+
+def least_size(widget):
+    """(width, height) a widget needs so that nothing in it is cut off, if
+    its text boxes, tables, lists and canvases (which scroll) may be small:
+    what it asks for, less what those give up, worked out the way pack,
+    grid and paned windows share out room."""
+    cls = widget.winfo_class()
+    req = widget.winfo_reqwidth(), widget.winfo_reqheight()
+    if cls in SCROLLING:
+        least = [min(r, m) if scrolls else r
+                 for r, m, scrolls in zip(req, SCROLLING[cls], _scrolls(widget, cls))]
+        if cls == "Treeview" and least[0] < req[0]:
+            least[0] = min(req[0], max(least[0], _least_table_width(widget)))
+        return tuple(least)
+    try:
+        full, least = _arranged(widget, lambda w: (w.winfo_reqwidth(), w.winfo_reqheight())), \
+            _arranged(widget, least_size)
+    except tk.TclError:
+        return req
+    if full is None:
+        return req
+    # What the children give up, taken off what the widget asks for (so its
+    # own borders and padding, and anything not modelled, still count)
+    return tuple(max(1, r - (f - l)) for r, f, l in zip(req, full, least))
+
+
+def _pad(value):
+    parts = [int(float(v)) for v in _split_pad(value)] or [0]
+    return parts[0] + parts[-1]
+
+
+def _split_pad(value):
+    if isinstance(value, (tuple, list)):
+        return [str(v) for v in value]
+    return str(value).split()
+
+
+def _arranged(widget, size):
+    """The room the widget's children take, each `size(child)` big, as its
+    geometry manager arranges them; None if it isn't one we model (or the
+    widget's size doesn't follow its children's)."""
+    cls = widget.winfo_class()
+    if cls == "TPanedwindow":
+        kids = [widget.nametowidget(str(k)) for k in widget.panes()]
+        if not kids:
+            return None
+        along = 0 if str(widget.cget("orient")) == "horizontal" else 1
+        sizes = [size(k) for k in kids]
+        asks = [(k.winfo_reqwidth(), k.winfo_reqheight())[along] for k in kids]
+        weights = [int(widget.pane(k, "weight")) for k in kids]
+        # Short of room, a paned window takes it from every pane in
+        # proportion to its weight (not down to each one's least): it can
+        # go as far as the first pane to reach its least.
+        total = sum(weights)
+        short = min([(a - s[along]) * total / w for a, s, w in zip(asks, sizes, weights) if w] or [0])
+        length = sum(asks) - int(max(0, short))
+        across = max(s[1 - along] for s in sizes)
+        return (length, across) if along == 0 else (across, length)
+    if cls == "TNotebook":
+        kids = [widget.nametowidget(str(k)) for k in widget.tabs()]
+        if not kids:
+            return None
+        sizes = [size(k) for k in kids]
+        return max(w for w, _ in sizes), max(h for _, h in sizes)
+    packed, gridded = widget.pack_slaves(), widget.grid_slaves()
+    if packed and widget.pack_propagate():
+        return _packed(packed, size)
+    if gridded and widget.grid_propagate():
+        return _gridded(widget, gridded, size)
+    return None
+
+
+def _packed(slaves, size):
+    """As Tk's pack works out the room it asks of the parent."""
+    width = height = most_w = most_h = 0
+    for s in slaves:
+        info = s.pack_info()
+        w, h = size(s)
+        w += _pad(info.get("padx", 0)) + 2 * int(info.get("ipadx", 0))
+        h += _pad(info.get("pady", 0)) + 2 * int(info.get("ipady", 0))
+        if info.get("side", "top") in ("top", "bottom"):
+            most_w = max(most_w, w + width)
+            height += h
+        else:
+            most_h = max(most_h, h + height)
+            width += w
+    return max(most_w, width), max(most_h, height)
+
+
+def _gridded(master, slaves, size):
+    """As grid does: each column (row) as wide as its widest widget, a widget
+    spanning several widening the last of them if they're too narrow."""
+    cols, rows, spanning = {}, {}, []
+    for s in slaves:
+        info = s.grid_info()
+        w, h = size(s)
+        w += _pad(info.get("padx", 0)) + 2 * int(info.get("ipadx", 0))
+        h += _pad(info.get("pady", 0)) + 2 * int(info.get("ipady", 0))
+        c, r = int(info["column"]), int(info["row"])
+        cs, rs = int(info.get("columnspan", 1)), int(info.get("rowspan", 1))
+        spanning.append((c, cs, w, cols))
+        spanning.append((r, rs, h, rows))
+    for at, span, need, lines in spanning:          # single cells first
+        for i in range(at, at + span):
+            lines.setdefault(i, 0)
+        if span == 1:
+            lines[at] = max(lines[at], need)
+    for at, span, need, lines in spanning:
+        if span > 1:
+            have = sum(lines[i] for i in range(at, at + span))
+            if need > have:
+                lines[at + span - 1] += need - have
+    for lines, configure in ((cols, master.grid_columnconfigure), (rows, master.grid_rowconfigure)):
+        for i in lines:
+            lines[i] = max(lines[i], int(configure(i).get("minsize", 0) or 0))
+    return sum(cols.values()), sum(rows.values())
+
+
 class _ToolDock(docking.DockManager):
     """The DockManager behind DockToolApp. Closing a panel closes its tool
     (which may say no) instead of keeping it for a Windows menu: the Tools
     menu opens tools. A tab coming into view, or a tool popping out into a
-    window of its own, tells the app."""
+    window of its own, tells the app.
+
+    Tools side by side (or one above another) only where the screen has
+    room for all of them: for their rows of buttons and boxes, that is,
+    the text boxes, tables and lists (which scroll) counted small
+    (least_size). A drop or dock that would cut them off is refused, and
+    the app says why (one row of tabs is always allowed: a tool wider than
+    a small screen still runs there, as best it can). Every tool is
+    `rigid`, so dragging a divider doesn't cut one off either."""
 
     def __init__(self, app, *args, **kwargs):
         self.app = app
+        self._least_cache, self._least_time = {}, 0.0
         super().__init__(*args, **kwargs)
+
+    # --- room ------------------------------------------------------------------
+    def room(self):
+        """The most the tools can have: the screen, less the window's frame,
+        a taskbar and the menu bar (as the window's smallest size is kept)."""
+        self.root.update_idletasks()
+        menu = max(0, self.app.area.winfo_reqheight() - self.host.winfo_reqheight())
+        return (self.root.winfo_screenwidth() - 40,
+                self.root.winfo_screenheight() - 100 - menu)
+
+    def size_needed(self, node):
+        """(width, height) a layout needs to show each tool at the size it
+        asks for: tab rows, title bars and dividers included."""
+        if node is None:
+            return 0, 0
+        if docking.is_group(node):
+            sizes = [self.least(self.panels[n].body) for n in node["tabs"]]
+            w = max(w for w, _ in sizes)
+            h = max(h for _, h in sizes)
+            if len(sizes) > 1:     # a notebook: its padding, borders and tab row
+                tab_row = themes.ui_font().metrics("linespace") + 14
+                return w + 16, h + tab_row + 14
+            return w, h + self.panels[node["tabs"][0]].bar.winfo_reqheight()
+        parts = [self.size_needed(c) for c in node["children"]]
+        gaps = self._sash() * (len(parts) - 1)
+        if node["split"] == "h":
+            return sum(w for w, _ in parts) + gaps, max(h for _, h in parts)
+        return max(w for w, _ in parts), sum(h for _, h in parts) + gaps
+
+    def least(self, widget):
+        """least_size, remembered for a moment (a drag asks on every move)."""
+        now = time.monotonic()
+        if now - self._least_time > 0.5:
+            self._least_cache, self._least_time = {}, now
+        key = str(widget), widget.winfo_reqwidth(), widget.winfo_reqheight()   # rebuilt: again
+        if key not in self._least_cache:
+            self._least_cache[key] = least_size(widget)
+        return self._least_cache[key]
+
+    def add_panel(self, *args, **kwargs):
+        p = super().add_panel(*args, **kwargs)
+        p.least_width = lambda: self.least(p.frame)[0]
+        return p
+
+    def fits(self, layout):
+        """Has the screen room for this arrangement? One row of tabs (or
+        nothing) always counts as fitting."""
+        if layout is None or docking.is_group(layout):
+            return True
+        self.root.update_idletasks()    # every size up to date (a tool just made)
+        rw, rh = self.room()
+        w, h = self.size_needed(layout)
+        return w <= rw and h <= rh
+
+    def would_be(self, name, target=None, zone=None):
+        """The layout dock(name, target, zone) would make (as dock does)."""
+        p = self.panels[name]
+        layout = docking.remove(self.layout, name)
+        if zone is None and not (p.home and any(n in docking.panels_in(layout) for n in p.home[0])):
+            return docking.reopened(self.default, layout, name, self.weigh)
+        weight = index = None
+        if zone is None:
+            target, zone, weight, index = p.home
+        return docking.insert(layout, name, target, zone, weight=weight, weigh=self.weigh, index=index)
+
+    def dock(self, name, target=None, zone=None):
+        new = self.would_be(name, target, zone)
+        if self.fits(new):
+            super().dock(name, target, zone)
+            return
+        if zone is None:
+            # Back from a window of its own, but where it was has no room now:
+            # a tab with the first tools, if they have room; else it stays.
+            docked = docking.panels_in(self.layout)
+            if docked and self.fits(self.would_be(name, docked[0], "center")):
+                self.app._no_room(name, new, then="tab")
+                super().dock(name, docked[0], "center")
+                return
+            if self.panels[name].floating:
+                self.app._no_room(name, new, then="window")
+                return
+        if not self.panels[name].floating and name not in docking.panels_in(self.layout):
+            # Not on screen at all (a tool opening): a window of its own
+            self.app._open_floating(self.panels[name])
+            return
+        self.app._no_room(name, new)
+
+    def target_at(self, x, y, panel, float_only=False):
+        target = super().target_at(x, y, panel, float_only)
+        if target is not None and target[0] == "dock":
+            new = self.would_be(panel.name, target[1], target[2])
+            if not self.fits(new):
+                return ("no room", new)   # no outline; on release, the reason
+        return target
+
+    def drop(self, name, target, at):
+        if target is not None and target[0] == "no room":
+            self.app._no_room(name, target[1])
+            return
+        super().drop(name, target, at)
+
+    def weigh(self, node, orient):
+        return 1      # every tool is rigid (its width kept), yet shares extra room
 
     def close(self, name):
         tool = self.app._tools.get(name)
@@ -439,8 +703,9 @@ class _ToolDock(docking.DockManager):
         # Never smaller than the tool needs (within the screen), as the main
         # window isn't.
         self.root.update_idletasks()
-        w = min(p.frame.winfo_reqwidth(), self.root.winfo_screenwidth() - 40)
-        h = min(p.frame.winfo_reqheight(), self.root.winfo_screenheight() - 100)
+        least_w, least_h = least_size(p.frame)
+        w = min(least_w, self.root.winfo_screenwidth() - 40)
+        h = min(least_h, self.root.winfo_screenheight() - 100)
         self.root.tk.call("wm", "minsize", p.frame, w, h)
         tool = self.app._tools.get(p.name)
         if tool is not None:
@@ -458,6 +723,13 @@ class DockToolApp(ToolApp):
       into a window of its own; that window's two-windows button docks it
       back where it was, and its x closes the tool;
     - Tab > Put every tool back in one row of tabs undoes it all.
+
+    Tools go side by side only where the screen has room for each at the
+    size it asks for: a drop that would squeeze them is refused, with a
+    message saying why and what to do instead (tabs, or a window of its
+    own); a saved arrangement too big for this screen opens as one row of
+    tabs. One row of tabs is always allowed, so a tool wider than a small
+    screen still runs there, as best it can.
 
     A tool is built once and moves as it is, so nothing in it is lost (unlike
     ToolApp, moving doesn't go through save_state). The arrangement is saved
@@ -531,7 +803,7 @@ class DockToolApp(ToolApp):
         while name in self.dock.panels:              # a second Notes: notes_2
             n += 1
             name = f"{base}_{n}"
-        p = self.dock.add_panel(name, tool_class.title)
+        p = self.dock.add_panel(name, tool_class.title, rigid=True)
         tool = tool_class(p.body, self)
         tool.pack(fill="both", expand=True)
         self._tools[name] = tool
@@ -544,19 +816,36 @@ class DockToolApp(ToolApp):
         # Beside the tool on show, as a tab, if it's in the main window.
         here = self._current if self._current in self.panels and not self.is_floating(self._current) \
             else None
+        before = None
         if here is not None:
-            g = docking.group_of(self.dock.layout, self._name_of(here))
-            before = g["current"]
-            self.dock.dock(name, target=self._name_of(here), zone="center")
+            before = docking.group_of(self.dock.layout, self._name_of(here))["current"]
+            target, zone = self._name_of(here), "center"
         else:
+            target, zone = None, None                # where the default has it
+        if self.dock.fits(self.dock.would_be(name, target, zone)):
+            self.dock.dock(name, target=target, zone=zone)
+        else:
+            # Tools side by side with no room for this one among them: a
+            # window of its own (where a person can see it opened).
+            self._open_floating(p)
             before = None
-            self.dock.dock(name)                     # where the default has it
         if select or before is None:
-            self._shown(tool)
+            if not self.is_floating(tool):
+                self._shown(tool)
         else:
             self.bring_to_front(self._tools[before])
         self._fit_area()
         return tool
+
+    def _open_floating(self, p):
+        self.area.update_idletasks()
+        rw, rh = self.dock.room()
+        w, h = min(p.frame.winfo_reqwidth(), rw), min(p.frame.winfo_reqheight(), rh)
+        x, y = self.root.winfo_rootx() + 60, self.root.winfo_rooty() + 60
+        geometry = self.dock.fit_geometry(f"{w}x{h}+{x}+{y}") or f"{w}x{h}+{x}+{y}"
+        if not self.dock._make_floating(p, geometry):
+            docking.DockManager.dock(self.dock, p.name)   # a Tk that can't: squeezed in
+        self.dock.on_change()
 
     def open_window(self, tool_class, state=None):
         tool = self.open_tab(tool_class, state)
@@ -630,9 +919,21 @@ class DockToolApp(ToolApp):
         """Arrange the open tools as they were when the program last closed:
         tools in the saved arrangement that aren't open now are left out,
         and open tools it didn't have join the first row of tabs. Returns
-        False (every tool in one row of tabs) if nothing usable was saved."""
+        False (every tool in one row of tabs) if nothing usable was saved,
+        or if it was made on a bigger screen and doesn't fit this one (the
+        user is told)."""
         state, _gone, _new = docking.adapt_state(self._saved_layout, list(self.dock.panels),
                                                  self.dock.default)
+        main = state.get("main") if isinstance(state, dict) else None
+        if docking.valid_state(state, list(self.dock.panels)) and not self.dock.fits(main):
+            w, h = self.dock.size_needed(main)
+            rw, rh = self.dock.room()
+            state = None
+            self.root.after(300, lambda: show_info(
+                f"The tools were last arranged side by side for a bigger screen: they need "
+                f"{w:,} × {h:,} pixels, and this screen has room for {rw:,} × {rh:,}. "
+                f"They're tabs in one row now; Tab > Move tab to its own window still "
+                f"gives one a window of its own.", "Tools arranged as tabs"))
         ok = self.dock.restore(state)
         self._current = None
         self._layout_changed()
@@ -640,6 +941,23 @@ class DockToolApp(ToolApp):
 
     def _layout_changed(self):
         self.settings[LAYOUT] = self.dock.state()
+
+    def _no_room(self, name, layout, then=None):
+        """Tell the user why a tool didn't go where they put it."""
+        (w, h), (rw, rh) = self.dock.size_needed(layout), self.dock.room()
+        title = self.dock.panels[name].title
+        what = (f"There isn't room on this screen to put {title} back where it was" if then
+                else f"There isn't room on this screen to put {title} there")
+        size = (f"the tools would need {w:,} × {h:,} pixels to show without being cut off, "
+                f"and this screen has room for {rw:,} × {rh:,}")
+        if then == "tab":
+            advice = "It's a tab with the other tools instead."
+        elif then == "window":
+            advice = "It stays in a window of its own."
+        else:
+            advice = ("Drop it on the middle of a tool to make them tabs, or outside the main "
+                      "window (or hold Ctrl as you drop it) to give it a window of its own.")
+        show_info(f"{what}: {size}.\n\n{advice}", "Not enough room")
 
     def _tab_menu(self):
         return [("Move tab to its own window", self.tab_to_window),
@@ -652,8 +970,12 @@ class DockToolApp(ToolApp):
         if not self.area.winfo_exists():
             return
         self.area.update_idletasks()
-        self.host.set_min_size(max(700, self.area.winfo_reqwidth()),
-                               max(450, self.area.winfo_reqheight()))
+        # The menu bar and anything else around the tools, and the tools'
+        # least size (their text boxes and tables scroll)
+        w, h = self.dock.size_needed(self.dock.layout)
+        around_w = max(0, self.area.winfo_reqwidth() - self.dock.host.winfo_reqwidth())
+        around_h = max(0, self.area.winfo_reqheight() - self.dock.host.winfo_reqheight())
+        self.host.set_min_size(max(700, w + around_w), max(450, h + around_h))
 
     def on_theme(self, colors):
         super().on_theme(colors)

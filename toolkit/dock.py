@@ -483,6 +483,10 @@ class DockPanel:
         # (a tab behind another); the control panel sets it for the tabs, which
         # ask for less height than their contents (they scroll).
         self.size_hint = lambda: (self.frame.winfo_reqwidth(), self.frame.winfo_reqheight())
+        # The narrowest a rigid panel can go without its rows being cut off:
+        # what it asks for, unless the program knows better (DockToolApp
+        # counts the parts that scroll at a small size).
+        self.least_width = lambda: self.frame.winfo_reqwidth()
         dock.handle(self.bar, self, cursor=False)
         dock.handle(self.bar_label, self)
 
@@ -817,7 +821,7 @@ class DockManager:
             call("wm", "protocol", f, "WM_DELETE_WINDOW", self.root.register(lambda n=p.name: self.close(n)))
             call("wm", "geometry", f, geometry)
             if p.rigid:   # its rows don't shrink sideways: neither does its window
-                call("wm", "minsize", f, p.frame.winfo_reqwidth() + p.min_extra(), 100)
+                call("wm", "minsize", f, p.least_width() + p.min_extra(), 100)
             call("wm", "deiconify", f)
         except tk.TclError:
             call("wm", "forget", f)   # an ordinary frame again; the caller docks it
@@ -932,7 +936,7 @@ class DockManager:
         for the window's smallest size, flex_min for the others too."""
         if is_group(node):
             panels = [self.panels[n] for n in node["tabs"]]
-            rigid = [p.frame.winfo_reqwidth() + p.min_extra() for p in panels if p.rigid]
+            rigid = [p.least_width() + p.min_extra() for p in panels if p.rigid]
             width = max(rigid, default=0)
             holder = self.widgets.get(id(node))
             if width and holder is not None:   # a notebook's borders and padding

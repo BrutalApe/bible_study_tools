@@ -35,6 +35,7 @@ from notes.panel import NotesPanel                                  # noqa: E402
 from reader.panel import ReaderPanel                                # noqa: E402
 from shared import highlights as hl                                 # noqa: E402
 from shared.references import KIND, make_reference                  # noqa: E402
+from toolkit import app as toolkit_app                               # noqa: E402
 from toolkit import dock                                             # noqa: E402
 from toolkit import settings as toolkit_settings                    # noqa: E402
 from toolkit import testing, themes                                 # noqa: E402
@@ -607,6 +608,146 @@ class AppTests(TempFiles):
             "notes", "verse_referencer", "reader", "greek_analysis"))
         self.assertFalse(any(self.app.is_floating(t) for t in self.app.panels))
 
+    # ---- no docking where the screen has no room -------------------------------
+
+    def room(self, w, h):
+        """Pretend the screen has room for w x h (so these tests don't
+        depend on the screen they run on), and catch what the user is told."""
+        told = []
+        for patcher in (mock.patch.object(toolkit_app._ToolDock, "room", return_value=(w, h)),
+                        mock.patch.object(toolkit_app, "show_info",
+                                          side_effect=lambda m, t="": told.append((t, m)))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return told
+
+    def test_no_docking_where_the_screen_has_no_room(self):
+        told = self.room(1000, 700)
+        self.app.root.geometry("1000x650+0+0")
+        pump(self.app, 0.2)
+        notes = self.panel(NotesPanel)
+        before = json.loads(json.dumps(self.app.dock.layout))
+
+        # Notes dragged beside the others: they'd need more than 1000 px
+        row = self.app.dock.widgets[id(dock.group_of(self.app.dock.layout, "reader"))]
+        self.drag_tab(notes, (row.winfo_rootx() + row.winfo_width() * 9 // 10,
+                              row.winfo_rooty() + row.winfo_height() // 2))
+        self.assertEqual(self.app.dock.layout, before, "refused")
+        self.assertEqual(self.app.dock.outline[0].winfo_manager(), "", "no outline")
+        self.assertEqual(len(told), 1)
+        title, message = told[0]
+        self.assertEqual(title, "Not enough room")
+        self.assertIn("There isn't room on this screen to put Notes there", message)
+        self.assertIn("this screen has room for 1,000 × 700", message)
+        self.assertIn("Drop it on the middle of a tool to make them tabs", message)
+
+        # the same asked for in code, and above / below
+        self.app.dock.dock("notes", "reader", "right")
+        self.app.dock.dock("notes", "reader", "bottom")
+        self.assertEqual(self.app.dock.layout, before)
+        self.assertEqual(len(told), 3)
+
+        # A window of its own, and tabs, are always allowed
+        self.drag_tab(notes, (self.app.root.winfo_rootx() + 80, self.app.root.winfo_rooty() + 80),
+                      ctrl=True)
+        self.assertTrue(self.app.is_floating(notes))
+        self.app.dock.dock("notes", "reader", "center")
+        self.assertIn("notes", dock.group_of(self.app.dock.layout, "reader")["tabs"])
+        self.assertEqual(len(told), 3)
+
+    def test_back_from_its_own_window_where_its_place_has_no_room(self):
+        notes = self.panel(NotesPanel)
+        with mock.patch.object(toolkit_app._ToolDock, "room", return_value=(9000, 9000)):
+            self.app.dock.dock("notes", "reader", "right")
+            self.app.bring_to_front(notes)
+            self.app.tab_to_window()             # its place: right of the others
+        told = self.room(1000, 700)              # now a smaller screen
+        self.app.dock_back(notes)
+        self.assertFalse(self.app.is_floating(notes))
+        self.assertEqual(self.app.dock.layout["tabs"],
+                         ["verse_referencer", "reader", "greek_analysis", "notes"], "a tab")
+        self.assertIn("to put Notes back where it was", told[0][1])
+        self.assertIn("It's a tab with the other tools instead.", told[0][1])
+
+    def test_opening_a_tool_where_there_is_no_room_among_the_others(self):
+        with mock.patch.object(toolkit_app._ToolDock, "room", return_value=(9000, 9000)):
+            self.app.dock.dock("notes", "reader", "right")
+            self.app.bring_to_front(self.panel(NotesPanel))
+        self.room(1000, 700)
+        highlights = self.app.open_tab(HighlightsPanel)
+        self.assertTrue(self.app.is_floating(highlights), "a window of its own")
+        pump(self.app, 0.2)                      # Windows shows a new window a moment later
+        self.assertTrue(highlights.winfo_viewable())
+
+    def test_reopening_a_tool_where_there_is_no_room_among_the_others(self):
+        """Measured before Tk had worked out its size, a reopened tool used to
+        pass the room check, be refused by the dock, and end up nowhere."""
+        self.install_database()
+        self.app.publish(DATABASE_MESSAGE)
+        self.app.close_tab(self.panel(GreekAnalysisPanel))
+        with mock.patch.object(toolkit_app._ToolDock, "room", return_value=(9000, 9000)):
+            self.app.dock.dock("notes", "reader", "right")
+            self.app.bring_to_front(self.panel(ReaderPanel))
+        rw = self.app.dock.size_needed(self.app.dock.layout)[0] + 10   # room for these only
+        told = self.room(rw, 9000)
+        greek = self.app.open_tab(GreekAnalysisPanel)
+        pump(self.app, 0.2)
+        self.assertTrue(self.app.is_floating(greek), "a window of its own")
+        self.assertTrue(greek.winfo_viewable())
+        self.assertEqual(told, [])
+
+    def test_a_layout_saved_on_a_bigger_screen(self):
+        with mock.patch.object(toolkit_app._ToolDock, "room", return_value=(9000, 9000)):
+            self.app.dock.dock("notes", "reader", "right")
+        self.app.quit()
+        told = self.room(1000, 700)
+        self.app = bible_study.make_app()
+        pump(self.app, 0.5)                      # the message waits for the window
+        self.assertEqual(self.app.dock.layout, dock.group(
+            "notes", "verse_referencer", "reader", "greek_analysis"))
+        self.assertEqual(told[0][0], "Tools arranged as tabs")
+        self.assertIn("for a bigger screen", told[0][1])
+
+    def test_side_by_side_in_less_room_than_they_ask_for(self):
+        """Text boxes and tables scroll, so only the rest has to fit: two
+        tools side by side in less width than they ask for, nothing cut off."""
+        self.install_database()
+        self.app.publish(DATABASE_MESSAGE)
+        for tool in (ReaderPanel, GreekAnalysisPanel):
+            self.app.close_tab(self.panel(tool))
+        pump(self.app, 0.2)
+        dock_ = self.app.dock
+        new = dock_.would_be("notes", "verse_referencer", "right")
+        need_w, need_h = dock_.size_needed(new)
+        asked = sum(dock_.panels[n].body.winfo_reqwidth() for n in ("notes", "verse_referencer"))
+        self.assertLess(need_w, asked)
+        told = self.room(need_w, need_h + 200)
+        dock_.dock("notes", "verse_referencer", "right")
+        self.assertEqual(told, [])
+        self.assertEqual(dock.panels_in(dock_.layout), ["verse_referencer", "notes"])
+        root = self.app.root
+        root.geometry("%dx%d" % root.minsize())
+        pump(self.app, 0.3)
+        self.assertLessEqual(root.winfo_width(), need_w + 40, "the window can be that narrow")
+        self.assertEqual(testing.layout_problems(root), [])
+
+    def test_a_divider_cannot_squeeze_a_docked_tool(self):
+        root = self.app.root
+        new = self.app.dock.would_be("notes", "reader", "right")
+        (need_w, need_h), (room_w, room_h) = self.app.dock.size_needed(new), self.app.dock.room()
+        if need_w > room_w or need_h > room_h:
+            self.skipTest(f"this screen is too small for two tools side by side ({room_w} px)")
+        self.app.dock.dock("notes", "reader", "right")
+        root.geometry(f"{room_w}x{room_h}+0+0")
+        pump(self.app, 0.3)
+        pane = self.app.dock.widgets[id(self.app.dock.layout)]
+        pane.sashpos(0, 60)                      # the divider dragged far left
+        pump(self.app, 0.3)
+        left = pane.nametowidget(pane.panes()[0])
+        self.assertGreaterEqual(left.winfo_width(),
+                                self.app.dock.need(self.app.dock.layout["children"][0]),
+                                "pushed back to what the tools need")
+
     def test_setup_window(self):
         setup = open_setup(self.app, first_time=True)
         self.assertIs(open_setup(self.app), setup)            # only one Setup window
@@ -684,9 +825,11 @@ class AppTests(TempFiles):
         pump(self.app, 0.1)
         root.update_idletasks()
         width, height = root.minsize()
-        self.assertGreaterEqual(width, min(root.winfo_reqwidth(), root.winfo_screenwidth() - 40))
-        self.assertGreaterEqual(height, min(root.winfo_reqheight(),
-                                            root.winfo_screenheight() - 100))
+        # What the tools need with their text boxes and tables (which scroll)
+        # small: test_nothing_cut_off_or_squeezed shows that's enough
+        need_w, need_h = self.app.dock.size_needed(self.app.dock.layout)
+        self.assertGreaterEqual(width, min(need_w, root.winfo_screenwidth() - 40))
+        self.assertGreaterEqual(height, min(need_h, root.winfo_screenheight() - 100))
 
 
 class DamagedDatabaseTests(TempFiles):

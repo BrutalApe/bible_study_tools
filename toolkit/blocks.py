@@ -376,13 +376,16 @@ def table(parent, columns, height=10, on_select=None, on_double_click=None,
 
     on_select(row_values) / on_double_click(row_values) get the clicked row
     as a tuple of strings.
+
+    Columns widen to fill a wide table, but never shrink below their width:
+    squeezed, the table scrolls sideways instead of cutting their text off.
     """
     frame = ttk.Frame(parent)
     ids = [f"c{i}" for i in range(len(columns))]
     tree = ttk.Treeview(frame, columns=ids, show="headings", height=height)
     for cid, (title, width) in zip(ids, columns):
         tree.heading(cid, text=title)
-        tree.column(cid, width=width, anchor="w")
+        tree.column(cid, width=width, minwidth=width, anchor="w")
     _scroll_bars(frame, tree)
 
     def current_row():
@@ -439,7 +442,8 @@ def fit_columns(tree, samples):
 
     Measuring beats a fixed number of pixels: fonts differ between Windows
     and Linux, and between themes. Columns sized this way also stop
-    stretching, so extra width goes to the others.
+    stretching, so extra width goes to the others, and never shrink below
+    that width (squeezed, the table scrolls sideways instead).
     """
     font = table_font(tree)
     columns = list(tree.cget("columns"))
@@ -447,7 +451,8 @@ def fit_columns(tree, samples):
         columns = ["#0"] + columns
     for column, sample in zip(columns, samples):
         if sample is not None:
-            tree.column(column, width=font.measure(sample) + 16, stretch=False)
+            width = font.measure(sample) + 16
+            tree.column(column, width=width, minwidth=width, stretch=False)
 
 
 def tree_view(parent, columns=(), first="Name", height=10, on_select=None,
