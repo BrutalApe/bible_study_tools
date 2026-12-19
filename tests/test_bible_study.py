@@ -441,6 +441,11 @@ class AppTests(TempFiles):
         self.app.set_theme("Dark")
         self.app.root.geometry(f"{w}x{h}+15+25")
         pump(self.app, 0.2)
+        state = self.app.root.state()
+        if state != "normal":
+            # e.g. a Windows test machine running the tests with no desktop
+            self.skipTest(f"the window is {state!r} here, not shown normally, "
+                          "so it has no place to save")
         self.app.quit()
         with open(bible_study.SETTINGS_FILE, encoding="utf-8") as f:
             saved = json.load(f)

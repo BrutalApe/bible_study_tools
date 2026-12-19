@@ -199,13 +199,45 @@ class ReaderTests(base.TempFiles):
         reader.open_in_greek()                         # nothing to open
         self.assertIs(self.app.current_panel(), self.panel(ReaderPanel))
 
-    def test_keys_move_between_pieces(self):
+    def test_moving_between_pieces(self):
+        """What Left, Right and Enter do (the keys themselves: the next test)."""
+        reader = self.install()
+        reader.go("John", 3)
+        self.app.notebook.select(reader)
+        reader._move(1)
+        self.assertEqual(reader.chosen, 5)            # the first piece
+        reader._move(1)
+        reader._move(1)
+        self.assertEqual(reader.chosen, 7)
+        reader._move(-1)
+        self.assertEqual(reader.chosen, 6)
+        reader.open_in_greek()                        # "God" has no Greek word: stays here
+        self.assertIs(self.app.current_panel(), reader)
+        reader._move(1)
+        reader.open_in_greek()
+        greek = self.panel(GreekAnalysisPanel)
+        self.assertIs(self.app.current_panel(), greek)
+        self.assertEqual(greek.view.selected_word()["greek"], "Οὕτως")
+        reader.choose(9)                              # never past either end
+        reader._move(1)
+        self.assertEqual(reader.chosen, 9)
+        reader.choose(5)
+        reader._move(-1)
+        self.assertEqual(reader.chosen, 5)
+
+    def test_keys_reach_the_reader(self):
+        """Left, Right and Enter, pressed. Tk sends keys to the window with
+        the keyboard focus, and Windows gives it only to the program in
+        front, so this is skipped where the window can't get it (a test
+        machine with no one at it)."""
         reader = self.install()
         reader.go("John", 3)
         self.app.notebook.select(reader)
         pump(self.app, 0.05)
         reader.text.focus_force()
-        pump(self.app, 0.05)
+        pump(self.app, 0.1)
+        if reader.focus_get() is not reader.text:
+            self.skipTest("this window can't get the keyboard focus here")
         reader.text.event_generate("<Right>")
         self.assertEqual(reader.chosen, 5)            # the first piece
         reader.text.event_generate("<Right>")
