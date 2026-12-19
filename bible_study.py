@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 bible_study.py - the Bible study window that holds all the tools.
 
