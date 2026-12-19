@@ -6,11 +6,16 @@ Run:  py bible_study.py   (or double-click Start Bible Study.bat)
 The first time, a Setup window helps install the Greek word database and,
 optionally, an API.Bible key (see first_run/). Tools > Setup... reopens it.
 
+Tabs move like the demo's movable panels: drag one beside another, or out
+of the window (or click the two-windows button at the end of its tab row)
+to give it a window of its own, whose same button docks it back. Tab > Put
+every tool back in one row of tabs undoes it all. The arrangement is saved.
+
 To add a tool: write a ToolPanel subclass (copy toolkit/template_tool.py),
 import it below and add it to TOOLS. TKINTER_GUIDE.md, in the sample_gui
 folder the toolkit comes from, explains the pieces.
 
-Settings (theme, window position, tool choices) are kept in the user's
+Settings (theme, window position, the tabs' arrangement, tool choices) are kept in the user's
 settings folder: %APPDATA%\\bible_study\\settings.json on Windows. The first
 time, an older settings.json next to this file is read from (never changed).
 Highlights and error_log.txt stay next to this file.
@@ -27,7 +32,7 @@ from greek_analysis_tool.panel import GreekAnalysisPanel
 from highlights.panel import HighlightsPanel
 from notes.panel import NotesPanel
 from reader.panel import ReaderPanel
-from toolkit.app import ToolApp
+from toolkit.app import DockToolApp
 from toolkit.blocks import show_error
 from toolkit.settings import Settings
 from verse_referencer.panel import VerseReferencerPanel
@@ -82,11 +87,13 @@ def log_errors_without_console():
 def make_app(host=None):
     """The window with its start-up tabs, not yet running (tests use this).
     host: where to build it (toolkit/hosting.py); a window of its own if None."""
-    app = ToolApp("Bible Study", TOOLS, host=host, settings=load_settings(),
-                   menu_items=[("Setup...", lambda: open_setup(app))])
+    app = DockToolApp("Bible Study", TOOLS, host=host, settings=load_settings(),
+                      menu_items=[("Setup...", lambda: open_setup(app))])
     for tool in START_TABS:
-        app.open_tab(tool)
-    app.notebook.select(0)      # start on the first tab
+        app.open_tab(tool, select=False)
+    # Tabs beside each other or in windows of their own, as they were left
+    # (toolkit/app.py, DockToolApp); the first time, one row of tabs.
+    app.restore_layout()
     return app
 
 

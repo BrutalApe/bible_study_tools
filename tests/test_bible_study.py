@@ -32,8 +32,10 @@ from greek_analysis_tool import panel as greek_panel               # noqa: E402
 from greek_analysis_tool.panel import GreekAnalysisPanel           # noqa: E402
 from highlights.panel import HighlightsPanel                       # noqa: E402
 from notes.panel import NotesPanel                                  # noqa: E402
+from reader.panel import ReaderPanel                                # noqa: E402
 from shared import highlights as hl                                 # noqa: E402
 from shared.references import KIND, make_reference                  # noqa: E402
+from toolkit import dock                                             # noqa: E402
 from toolkit import settings as toolkit_settings                    # noqa: E402
 from toolkit import testing, themes                                 # noqa: E402
 from toolkit.hosting import Host                                    # noqa: E402
@@ -232,8 +234,12 @@ class AppTests(TempFiles):
         return [label for label, _f in self.app.actions_for(KIND, ref)]
 
     def test_start_tabs(self):
-        titles = [self.app.notebook.tab(t, "text") for t in self.app.notebook.tabs()]
+        titles = [self.app.tab_title(p) for p in self.app.panels]
         self.assertEqual(titles, ["Notes", "Verse Referencer", "Reader", "Greek Analysis"])
+        # one row of tabs, on the first
+        self.assertEqual(self.app.dock.layout, dock.group(
+            "notes", "verse_referencer", "reader", "greek_analysis"))
+        self.assertIs(self.app.current_panel(), self.panel(NotesPanel))
 
     def test_greek_tool_waits_for_database_then_rebuilds(self):
         tool = self.panel(GreekAnalysisPanel)
@@ -359,7 +365,7 @@ class AppTests(TempFiles):
         path = os.path.join(self.dir, "n.txt")
         with mock.patch("notes.panel.filedialog.asksaveasfilename", return_value=path):
             self.assertTrue(notes.save())
-        self.assertEqual(self.app.notebook.tab(notes, "text"), "n.txt")
+        self.assertEqual(self.app.tab_title(notes), "n.txt")
         with open(path, "wb") as f:
             f.write("old ’ file".encode("cp1252"))
         with mock.patch("notes.panel.filedialog.askopenfilename", return_value=path):
@@ -381,7 +387,7 @@ class AppTests(TempFiles):
         self.assertEqual(notes.path, good)                    # not the file that failed
         pump(self.app, 0.6)                                    # the title follows the typing
         self.assertEqual(notes.file_label.get(), good)
-        self.assertEqual(self.app.notebook.tab(notes, "text"), "good.txt *")
+        self.assertEqual(self.app.tab_title(notes), "good.txt *")
         self.assertTrue(notes.save())                         # Ctrl+S: back to good.txt
         with open(good, encoding="utf-8") as f:
             self.assertEqual(f.read(), "John 3:16 more")
@@ -393,12 +399,12 @@ class AppTests(TempFiles):
             KIND, ref, exclude=NotesPanel)])
 
         # "Add to notes" from another tool, without leaving it
-        self.app.notebook.select(1)
+        self.app.bring_to_front(self.panel(VerseReferencerPanel))
         dict(self.app.actions_for(KIND, ref))["Add to notes"]()
         self.assertIs(self.app.current_panel(), self.panel(VerseReferencerPanel))
         self.assertIn("John 3:16", notes.text.get("1.0", "end"))
         pump(self.app, 0.6)
-        self.assertEqual(self.app.notebook.tab(notes, "text"), "Notes *")
+        self.assertEqual(self.app.tab_title(notes), "Notes *")
         self.assertEqual(len(notes.refs.segments), 1)
 
         # "Highlight verse" is a sub-menu; picking a color reaches Highlights and Notes
@@ -414,14 +420,192 @@ class AppTests(TempFiles):
         self.assertTrue(os.path.exists(hl.HIGHLIGHTS_FILE))   # saved, in the test folder
 
     def test_move_between_tab_and_window_keeps_state(self):
+        """A tool moves as it is: nothing is rebuilt, so nothing is lost."""
         notes = self.panel(NotesPanel)
         notes.text.insert("1.0", "keep me: Rom 8:28")
-        self.app.notebook.select(notes)
+        notes.text.edit_separator()
+        notes.text.insert("end", " and more")
+        self.app.bring_to_front(notes)
         self.app.tab_to_window()
-        moved = self.panel(NotesPanel)
-        self.assertIsNot(moved, notes)
-        self.assertNotEqual(moved.master, self.app.notebook)
-        self.assertEqual(moved.text.get("1.0", "end-1c"), "keep me: Rom 8:28")
+        self.assertTrue(self.app.is_floating(notes))
+        self.assertIs(self.panel(NotesPanel), notes)
+        self.app.dock_back(notes)
+        self.assertFalse(self.app.is_floating(notes))
+        self.assertEqual(notes.text.get("1.0", "end-1c"), "keep me: Rom 8:28 and more")
+        notes.text.edit_undo()                                # its undo history too
+        self.assertEqual(notes.text.get("1.0", "end-1c"), "keep me: Rom 8:28")
+
+    # ---- movable tabs (toolkit/app.py, DockToolApp) --------------------------
+
+    def drag_tab(self, tool, to, ctrl=False):
+        """Drag a tool's tab with the mouse to a point on the screen (Ctrl
+        held: dropped there, it gets a window of its own)."""
+        name = self.app.dock.panel_of(tool).name
+        nb = self.app.dock.notebook_of(name)
+        self.app.bring_to_front(tool)
+        pump(self.app, 0.05)
+        want = nb.index(self.app.dock.panels[name].frame)
+        x = next((x for x in range(2, nb.winfo_width(), 3)
+                  if self._tab_at(nb, x) == want), None)
+        self.assertIsNotNone(x, "its tab is on screen")
+        x0, y0 = nb.winfo_rootx() + x, nb.winfo_rooty() + 10
+        state = 0x100 | (0x4 if ctrl else 0)
+        nb.event_generate("<ButtonPress-1>", x=x, y=10, rootx=x0, rooty=y0)
+        for i in range(1, 6):
+            px, py = x0 + (to[0] - x0) * i // 5, y0 + (to[1] - y0) * i // 5
+            nb.event_generate("<B1-Motion>", x=px - nb.winfo_rootx(), y=py - nb.winfo_rooty(),
+                              rootx=px, rooty=py, state=state)
+            self.app.root.update()
+        nb.event_generate("<ButtonRelease-1>", x=to[0] - nb.winfo_rootx(),
+                          y=to[1] - nb.winfo_rooty(), rootx=to[0], rooty=to[1], state=state)
+        pump(self.app, 0.15)
+
+    @staticmethod
+    def _tab_at(nb, x):
+        try:
+            return nb.index(f"@{x},10")
+        except tk.TclError:
+            return None
+
+    def window_of(self, tool):
+        """A tool's own window: its panel's frame, made a window (dock.py)."""
+        return self.app.dock.panel_of(tool).frame
+
+    def test_drag_a_tab_beside_another_or_into_a_window_of_its_own(self):
+        root = self.app.root
+        root.geometry("1200x700+0+0")
+        pump(self.app, 0.2)
+        notes, verse = self.panel(NotesPanel), self.panel(VerseReferencerPanel)
+        reader = self.panel(ReaderPanel)
+
+        # Notes' tab onto the right part of the tools: Notes beside them
+        row = self.app.dock.widgets[id(dock.group_of(self.app.dock.layout, "reader"))]
+        self.drag_tab(notes, (row.winfo_rootx() + row.winfo_width() * 9 // 10,
+                              row.winfo_rooty() + row.winfo_height() // 2))
+        layout = self.app.dock.layout
+        self.assertEqual(layout["split"], "h")
+        self.assertEqual(dock.panels_in(layout["children"][0]),
+                         ["verse_referencer", "reader", "greek_analysis"])
+        self.assertEqual(dock.panels_in(layout["children"][1]), ["notes"])
+        self.assertTrue(notes.winfo_viewable())
+
+        # Verse Referencer's tab dropped with Ctrl held: a window of its own
+        self.drag_tab(verse, (root.winfo_rootx() + 100, root.winfo_rooty() + 100), ctrl=True)
+        self.assertTrue(self.app.is_floating(verse))
+        win = self.window_of(verse)
+        self.assertEqual(self.app.root.tk.call("wm", "title", win), "Verse Referencer: Bible Study")
+        self.assertTrue(verse.winfo_viewable())
+        self.assertNotIn("verse_referencer", dock.panels_in(self.app.dock.layout))
+        self.assertEqual(testing.layout_problems(win), [])
+
+        # Its window's two-windows button docks it back where it was
+        self.app.dock.panels["verse_referencer"].buttons[0].invoke()
+        pump(self.app, 0.1)
+        self.assertFalse(self.app.is_floating(verse))
+        self.assertEqual(dock.panels_in(self.app.dock.layout["children"][0]),
+                         ["verse_referencer", "reader", "greek_analysis"])
+
+        # Tab > Put every tool back in one row of tabs
+        self.app.tab_to_window()                       # the one last shown: Verse Referencer
+        self.assertTrue(self.app.is_floating(verse))
+        self.app.dock_all()
+        pump(self.app, 0.1)
+        self.assertEqual(self.app.dock.layout, dock.group(
+            "notes", "verse_referencer", "reader", "greek_analysis"))
+        self.assertFalse(any(self.app.is_floating(t) for t in self.app.panels))
+        self.assertTrue(reader.winfo_exists())
+
+    def test_a_tool_in_its_own_window(self):
+        reader = self.panel(ReaderPanel)
+        notes = self.panel(NotesPanel)
+        self.app.bring_to_front(reader)
+        self.app.tab_to_window()
+        pump(self.app, 0.1)
+        win = self.window_of(reader)
+        self.assertTrue(reader.winfo_viewable())
+        w, h = (int(n) for n in self.app.root.tk.splitlist(self.app.root.tk.call("wm", "minsize", win)))
+        self.assertEqual(w, min(reader.winfo_reqwidth(), win.winfo_screenwidth() - 40),
+                         "never narrower than the tool needs")
+        self.assertEqual(testing.layout_problems(win), [])
+        # A tool opened from the Tools menu "in window" gets one too
+        second = self.app.open_window(NotesPanel)
+        self.assertTrue(self.app.is_floating(second))
+        self.assertEqual(self.app.tab_title(second), "Notes")
+        self.assertIsNot(second, notes)
+
+        # Its window's x closes the tool...
+        self.app.dock.close("reader")                  # what the window's x does
+        self.assertNotIn(reader, self.app.panels)
+        self.assertFalse(reader.winfo_exists())
+        # ...unless it says no: notes not saved, and Cancel
+        second.text.insert("1.0", "unsaved")
+        with mock.patch("notes.panel.ask_yes_no_cancel", return_value=None):
+            self.app.dock.close(self.app.dock.panel_of(second).name)
+        self.assertIn(second, self.app.panels)
+        self.assertTrue(self.app.is_floating(second))
+        # The Tools menu opens the Reader again, as a tab
+        again = self.app.open_tab(ReaderPanel)
+        self.assertFalse(self.app.is_floating(again))
+        self.assertIs(self.app.current_panel(), again)
+
+    def test_ctrl_w_in_a_tools_own_window_closes_that_tool(self):
+        """Shortcuts work in a tool's own window too (bind_key). Skipped
+        where the window can't get the keyboard focus (see test_reader)."""
+        verse = self.panel(VerseReferencerPanel)
+        self.app.bring_to_front(verse)
+        self.app.tab_to_window()
+        pump(self.app, 0.1)
+        verse.focus_force()
+        pump(self.app, 0.1)
+        if self.app.root.focus_get() is None:
+            self.skipTest("this window can't get the keyboard focus here")
+        self.panel(NotesPanel).text.focus_force()         # typing in the main window,
+        pump(self.app, 0.1)
+        verse.focus_force()                                # then in Verse Referencer's
+        pump(self.app, 0.1)
+        verse.event_generate("<Control-w>")
+        pump(self.app, 0.1)
+        self.assertNotIn(verse, self.app.panels)
+        self.assertEqual(len(self.app.panels), 3)
+
+    def test_the_arrangement_is_kept_for_next_time(self):
+        root = self.app.root
+        root.geometry("1200x700+0+0")
+        pump(self.app, 0.2)
+        self.app.dock.dock("reader", "greek_analysis", "right")
+        notes = self.panel(NotesPanel)
+        self.app.bring_to_front(notes)
+        self.app.tab_to_window()
+        pump(self.app, 0.1)
+        self.app.root.tk.call("wm", "geometry", self.window_of(notes), "700x500+30+40")
+        pump(self.app, 0.1)
+        layout = self.app.dock.layout
+        self.app.quit()
+        with open(bible_study.SETTINGS_FILE, encoding="utf-8") as f:
+            saved = json.load(f)["layout"]
+        self.assertEqual(saved["main"], layout)
+        self.assertEqual(list(saved["floating"]), ["notes"])
+
+        self.app = again = bible_study.make_app()
+        pump(again, 0.2)
+        self.assertEqual(again.dock.layout, layout)
+        notes = self.panel(NotesPanel)
+        self.assertTrue(again.is_floating(notes))
+        geometry = str(again.root.tk.call("wm", "geometry", self.window_of(notes)))
+        self.assertTrue(geometry.startswith("700x500"), geometry)
+        again.quit()
+
+        # A layout that can't be used (a hand edit): one row of tabs instead
+        with open(bible_study.SETTINGS_FILE, encoding="utf-8") as f:
+            settings = json.load(f)
+        settings["layout"]["main"] = {"tabs": "not a list"}
+        with open(bible_study.SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+        self.app = bible_study.make_app()
+        pump(self.app, 0.1)
+        self.assertEqual(self.app.dock.layout, dock.group(
+            "notes", "verse_referencer", "reader", "greek_analysis"))
+        self.assertFalse(any(self.app.is_floating(t) for t in self.app.panels))
 
     def test_setup_window(self):
         setup = open_setup(self.app, first_time=True)
@@ -484,11 +668,11 @@ class AppTests(TempFiles):
                 self.panel(GreekAnalysisPanel).view.go("John", 3, 16)
             for size in ((1200, 800), root.minsize()):
                 root.geometry("%dx%d" % size)
-                for index in range(len(self.app.notebook.tabs())):
-                    self.app.notebook.select(index)
+                for tool in self.app.panels:
+                    self.app.bring_to_front(tool)
                     pump(self.app, 0.15)          # wrapped text reflows after a resize
                     with self.subTest(installed=installed, size=size,
-                                      tab=self.app.notebook.tab(index, "text")):
+                                      tab=self.app.tab_title(tool)):
                         self.assertEqual(testing.layout_problems(root), [])
         setup = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
         self.assertEqual(len(setup), 1)
@@ -527,7 +711,7 @@ class DamagedDatabaseTests(TempFiles):
         with mock.patch.object(greek_panel, "WordDB", side_effect=AssertionError("read again")):
             app.actions_for(KIND, john)
         app.root.geometry("1200x800")
-        app.notebook.select(tool)
+        app.bring_to_front(tool)
         pump(app, 0.15)
         self.assertEqual(testing.layout_problems(app.root), [])
         os.remove(self.db_path)
@@ -547,7 +731,8 @@ class HostedTests(TempFiles):
         area.pack(fill="both", expand=True)
         app = bible_study.hosted_gui(Host(area))
         self.assertIs(app.root, root)
-        self.assertEqual(len(app.notebook.tabs()), 4)
+        self.assertEqual(len(app.panels), 4)
+        self.assertEqual(len(dock.panels_in(app.dock.layout)), 4)
         root.update()
         self.assertTrue(app.quit())
         self.assertFalse(area.winfo_exists())

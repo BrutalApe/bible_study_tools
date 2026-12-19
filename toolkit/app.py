@@ -7,6 +7,10 @@ decides whether the tool sits in a tab or in its own window.
 
 ToolApp is a guest of a host (hosting.py): a window of its own unless it's
 given one, or an area of another program's window, such as IPRing's.
+
+DockToolApp is the same with movable tabs (dock.py): a tab can be dragged
+beside another, popped out into a window of its own and docked back, and
+the arrangement is saved.
 """
 
 import re
@@ -14,9 +18,10 @@ import tkinter as tk
 from tkinter import ttk
 
 from toolkit import themes
-from toolkit.blocks import menu_bar, protect_dropdowns, show_error
+from toolkit import dock as docking
+from toolkit.blocks import menu_bar, protect_dropdowns, show_error, window_geometry
 from toolkit.hosting import WindowHost, bind_within, keys_inside, unbind_within
-from toolkit.settings import Settings
+from toolkit.settings import LAYOUT, Settings
 
 # A program names its settings (settings=Settings("its_name"), or a path).
 # Without that, they go in the user's settings folder under a name made from
@@ -138,13 +143,18 @@ class ToolApp:
         self._actions = {}                      # kind -> [action dicts]
         self.panels = []                        # every open tool, tab or window
 
-        self.notebook = ttk.Notebook(self.area)
-        self.notebook.pack(fill="both", expand=True)
-        self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
+        self._make_tool_area()
         self._build_menu()
 
         for tool in self.tools:
             tool.register(self)
+
+    def _make_tool_area(self):
+        """Where the tabs go (DockToolApp makes its own)."""
+        self.notebook = ttk.Notebook(self.area)
+        self.notebook.pack(fill="both", expand=True)
+        self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
+        self._tool_area = self.notebook
 
     # ---- opening and moving tools ----------------------------------------
 
@@ -166,6 +176,12 @@ class ToolApp:
                 self.notebook.tab(panel, text=text)
         else:
             panel.winfo_toplevel().title(text)
+
+    def tab_title(self, panel):
+        """The text on a tool's tab, or its window title."""
+        if panel.master is self.notebook:
+            return self.notebook.tab(panel, "text")
+        return panel.winfo_toplevel().title()
 
     def open_window(self, tool_class, state=None):
         win = tk.Toplevel(self.root)
@@ -353,13 +369,16 @@ class ToolApp:
         menu_bar(self.area, [
             ("Tools", tools + [None, *self.menu_items,
                                *([None] if self.menu_items else []), ("Exit", self.quit)]),
-            ("Tab", [("Move tab to its own window", self.tab_to_window),
-                     ("Close tab", self.close_tab, {"shortcut": "Ctrl+W"})]),
+            ("Tab", self._tab_menu()),
             ("Theme", [(name, lambda n=name: self.set_theme(n),
                         {"choice": (self._theme_var, name)})
                        for name in themes.THEME_NAMES]),
-        ], before=self.notebook)
+        ], before=self._tool_area)
         self.host.bind_key("<Control-w>", self.close_tab)
+
+    def _tab_menu(self):
+        return [("Move tab to its own window", self.tab_to_window),
+                ("Close tab", self.close_tab, {"shortcut": "Ctrl+W"})]
 
     def _tab_changed(self, _event):
         panel = self.current_panel()
@@ -389,3 +408,257 @@ class ToolApp:
 
     def run(self):
         self.root.mainloop()
+
+
+# ---- movable tabs (dock.py) ---------------------------------------------------
+
+class _ToolDock(docking.DockManager):
+    """The DockManager behind DockToolApp. Closing a panel closes its tool
+    (which may say no) instead of keeping it for a Windows menu: the Tools
+    menu opens tools. A tab coming into view, or a tool popping out into a
+    window of its own, tells the app."""
+
+    def __init__(self, app, *args, **kwargs):
+        self.app = app
+        super().__init__(*args, **kwargs)
+
+    def close(self, name):
+        tool = self.app._tools.get(name)
+        if tool is not None:
+            self.app.close_tab(tool)
+
+    def _tab_changed(self, nb, g):
+        super()._tab_changed(nb, g)
+        tool = self.app._tool_in(nb.select()) if nb.select() else None
+        if tool is not None:
+            self.app._shown(tool)
+
+    def _make_floating(self, p, geometry):
+        if not super()._make_floating(p, geometry):
+            return False
+        # Never smaller than the tool needs (within the screen), as the main
+        # window isn't.
+        self.root.update_idletasks()
+        w = min(p.frame.winfo_reqwidth(), self.root.winfo_screenwidth() - 40)
+        h = min(p.frame.winfo_reqheight(), self.root.winfo_screenheight() - 100)
+        self.root.tk.call("wm", "minsize", p.frame, w, h)
+        tool = self.app._tools.get(p.name)
+        if tool is not None:
+            self.app._shown(tool)
+        return True
+
+
+class DockToolApp(ToolApp):
+    """ToolApp with movable tabs, like the demo's movable panels (dock.py):
+
+    - drag a tab onto another tool's left, right, top or bottom part to put
+      it beside that tool, or onto its middle to make them tabs together;
+    - drag it out of the window, or click the two-windows button at the end
+      of its tab row (Tab > Move tab to its own window), and it pops out
+      into a window of its own; that window's two-windows button docks it
+      back where it was, and its x closes the tool;
+    - Tab > Put every tool back in one row of tabs undoes it all.
+
+    A tool is built once and moves as it is, so nothing in it is lost (unlike
+    ToolApp, moving doesn't go through save_state). The arrangement is saved
+    with the settings ("layout"): call restore_layout() once the tabs that
+    open at the start are open.
+
+        app = DockToolApp("My tools", TOOLS, settings=Settings("my_tools"))
+        for tool in START_TABS:
+            app.open_tab(tool)
+        app.restore_layout()
+
+    There's no app.notebook: use bring_to_front(tool), current_panel() and
+    tab_title(tool), which work in both. app.dock is the DockManager.
+    """
+
+    def _make_tool_area(self):
+        self.notebook = None            # no single notebook: dock.py makes them
+        self._tool_area = ttk.Frame(self.area)
+        self._tool_area.pack(fill="both", expand=True)
+        self._tools = {}                # panel name -> its tool
+        self._current = None            # the tool last shown or typed in
+        # Read now: opening the start-up tabs saves the layout as it goes.
+        self._saved_layout = self.settings.get(LAYOUT)
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        self.dock = _ToolDock(
+            self, self.area, self._tool_area, None,
+            title_font=themes.ui_font(10, bold=True), on_change=self._layout_changed,
+            on_layout=self._fit_area, window_title=self.title,
+            fit_geometry=lambda g: window_geometry(g, sw - 40, sh - 100),
+            empty_text="Every tool is closed or in a window of its own.\n"
+                       "Open one from the Tools menu.")
+        self.dock.paint(themes.current())
+        # Which tool the keyboard is in, for Ctrl+W and the Tab menu. (Removed
+        # with the program's shortcuts when it closes.)
+        funcid = self.area.bind_all("<FocusIn>", self._focus_in, add="+")
+        self.host.bindings.append((self.area, "<FocusIn>", funcid))
+
+    # ---- which tool is which ----------------------------------------------
+
+    def _name_of(self, tool):
+        return next((n for n, t in self._tools.items() if t is tool), None)
+
+    def _tool_in(self, widget):
+        p = self.dock.panel_of(widget)
+        return self._tools.get(p.name) if p is not None else None
+
+    def _focus_in(self, event):
+        try:
+            tool = self._tool_in(event.widget)
+        except tk.TclError:
+            return
+        if tool is not None:
+            self._current = tool
+
+    def _shown(self, tool):
+        """A tool came into view: its tab was chosen, or it popped out."""
+        self._current = tool
+        tool.on_show()
+        self._fit_area()
+
+    def is_floating(self, tool):
+        """Is the tool in a window of its own?"""
+        name = self._name_of(tool)
+        return name is not None and self.dock.panels[name].floating
+
+    # ---- opening, moving and closing tools ----------------------------------
+
+    def open_tab(self, tool_class, state=None, select=True):
+        base = settings_name(tool_class.title)
+        name, n = base, 1
+        while name in self.dock.panels:              # a second Notes: notes_2
+            n += 1
+            name = f"{base}_{n}"
+        p = self.dock.add_panel(name, tool_class.title)
+        tool = tool_class(p.body, self)
+        tool.pack(fill="both", expand=True)
+        self._tools[name] = tool
+        if state:
+            tool.load_state(state)
+        self.panels.append(tool)
+        # By default (Tab > Put every tool back...), every tool is a tab in
+        # one row, in the order they opened.
+        self.dock.default = docking.group(*docking.panels_in(self.dock.default), name)
+        # Beside the tool on show, as a tab, if it's in the main window.
+        here = self._current if self._current in self.panels and not self.is_floating(self._current) \
+            else None
+        if here is not None:
+            g = docking.group_of(self.dock.layout, self._name_of(here))
+            before = g["current"]
+            self.dock.dock(name, target=self._name_of(here), zone="center")
+        else:
+            before = None
+            self.dock.dock(name)                     # where the default has it
+        if select or before is None:
+            self._shown(tool)
+        else:
+            self.bring_to_front(self._tools[before])
+        self._fit_area()
+        return tool
+
+    def open_window(self, tool_class, state=None):
+        tool = self.open_tab(tool_class, state)
+        self.dock.float(self._name_of(tool))
+        return tool
+
+    def set_panel_title(self, panel, text):
+        p = self.dock.panel_of(panel)
+        if p is not None:
+            self.dock.set_title(p.name, text)
+
+    def tab_title(self, panel):
+        p = self.dock.panel_of(panel)
+        return p.title if p is not None else ""
+
+    def bring_to_front(self, panel):
+        name = self._name_of(panel)
+        if name is None:
+            return
+        p = self.dock.panels[name]
+        if p.floating:
+            self.root.tk.call("wm", "deiconify", p.frame)
+            self.root.tk.call("raise", p.frame)
+            panel.focus_force()
+        else:
+            nb = self.dock.notebook_of(name)
+            if nb is not None:
+                nb.select(p.frame)                   # tells the tool (_tab_changed)
+            self.root.lift()
+        self._current = panel
+
+    def current_panel(self):
+        """The tool last shown or typed in; else the first tab on show."""
+        if self._current in self.panels and self._current.winfo_exists():
+            return self._current
+        for g in docking.groups_in(self.dock.layout):
+            return self._tools.get(g["current"])
+        return self.panels[-1] if self.panels else None
+
+    def tab_to_window(self):
+        """Pop the current tool out into a window of its own."""
+        tool = self.current_panel()
+        if tool is not None and not self.is_floating(tool):
+            self.dock.float(self._name_of(tool))
+
+    def dock_back(self, tool):
+        """Put a tool in a window of its own back where it was."""
+        if self.is_floating(tool):
+            self.dock.dock(self._name_of(tool))
+
+    def dock_all(self):
+        """Every tool back as tabs in one row, in the order they opened."""
+        self.dock.reset()
+        self._current = None
+
+    def close_tab(self, panel=None, moving=False):
+        panel = panel or self.current_panel()
+        if not panel:
+            return False
+        if not moving and panel.on_close() is False:
+            return False
+        name = self._name_of(panel)
+        self._forget(panel)
+        del self._tools[name]
+        if self._current is panel:
+            self._current = None
+        self.dock.remove_panel(name)                 # destroys the tool too
+        return True
+
+    def restore_layout(self):
+        """Arrange the open tools as they were when the program last closed:
+        tools in the saved arrangement that aren't open now are left out,
+        and open tools it didn't have join the first row of tabs. Returns
+        False (every tool in one row of tabs) if nothing usable was saved."""
+        state, _gone, _new = docking.adapt_state(self._saved_layout, list(self.dock.panels),
+                                                 self.dock.default)
+        ok = self.dock.restore(state)
+        self._current = None
+        self._layout_changed()
+        return ok
+
+    def _layout_changed(self):
+        self.settings[LAYOUT] = self.dock.state()
+
+    def _tab_menu(self):
+        return [("Move tab to its own window", self.tab_to_window),
+                ("Put every tool back in one row of tabs", self.dock_all),
+                ("Close tab", self.close_tab, {"shortcut": "Ctrl+W"})]
+
+    def _fit_area(self):
+        """The window's smallest size: what the tools in it now need (less
+        once one pops out), never more than the screen."""
+        if not self.area.winfo_exists():
+            return
+        self.area.update_idletasks()
+        self.host.set_min_size(max(700, self.area.winfo_reqwidth()),
+                               max(450, self.area.winfo_reqheight()))
+
+    def on_theme(self, colors):
+        super().on_theme(colors)
+        self.dock.paint(colors)
+
+    def close(self):
+        self._layout_changed()        # floating windows may have moved since
+        return super().close()

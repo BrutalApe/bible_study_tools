@@ -93,7 +93,7 @@ class ReaderTests(base.TempFiles):
         """Click the middle of a piece of English's first letter, as the mouse
         would. (Tk can't make a double-click, so that's handed straight to
         the Reader.)"""
-        self.app.notebook.select(reader)
+        self.app.bring_to_front(reader)
         t = reader.text
         t.see(t.tag_ranges(f"bsb{piece}")[0])
         pump(self.app, 0.05)
@@ -203,7 +203,7 @@ class ReaderTests(base.TempFiles):
         """What Left, Right and Enter do (the keys themselves: the next test)."""
         reader = self.install()
         reader.go("John", 3)
-        self.app.notebook.select(reader)
+        self.app.bring_to_front(reader)
         reader._move(1)
         self.assertEqual(reader.chosen, 5)            # the first piece
         reader._move(1)
@@ -232,7 +232,7 @@ class ReaderTests(base.TempFiles):
         machine with no one at it)."""
         reader = self.install()
         reader.go("John", 3)
-        self.app.notebook.select(reader)
+        self.app.bring_to_front(reader)
         pump(self.app, 0.05)
         reader.text.focus_force()
         pump(self.app, 0.1)
@@ -285,18 +285,20 @@ class ReaderTests(base.TempFiles):
         reader = self.install()
         reader.go("John", 3)
         self.click(reader, 8)
-        self.app.notebook.select(reader)
+        self.app.bring_to_front(reader)
         self.app.tab_to_window()
-        moved = self.panel(ReaderPanel)
-        self.assertIsNot(moved, reader)
-        self.assertEqual((moved.book, moved.chapter, moved.chosen), ("John", 3, 8))
-        self.assertIn("“loved”", moved.v_detail.get())
+        self.assertTrue(self.app.is_floating(reader))
+        self.assertIs(self.panel(ReaderPanel), reader)        # moved, not rebuilt
+        self.assertEqual((reader.book, reader.chapter, reader.chosen), ("John", 3, 8))
+        self.assertIn("“loved”", reader.v_detail.get())
+        self.click(reader, 9)                                 # still works out there
+        self.assertIn("“His one and only Son”", reader.v_detail.get())
 
     def test_themes_and_layout(self):
         reader = self.install()
         reader.go("John", 3)
         self.click(reader, 9)
-        self.app.notebook.select(reader)
+        self.app.bring_to_front(reader)
         for name in ("Dark", "High contrast dark", "Light"):
             self.app.set_theme(name)
             pump(self.app, 0.05)
