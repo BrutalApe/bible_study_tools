@@ -77,7 +77,10 @@ ROWS = [
 
 def write_tsv(folder, rows=ROWS):
     path = Path(folder) / "bsb_tables.tsv"
-    path.write_text("\r\n".join([HEADER, *rows]) + "\r\n", encoding="utf-8", newline="")
+    # \r\n as the real file has it (open(), since Path.write_text() has no
+    # newline= before Python 3.10, and Rocky 9 has 3.9)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("\r\n".join([HEADER, *rows]) + "\r\n")
     return path
 
 
