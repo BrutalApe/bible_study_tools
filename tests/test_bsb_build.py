@@ -141,6 +141,17 @@ class ReadAndRebuildTests(unittest.TestCase):
         self.assertEqual((first.text, first.heading, first.para), ("For", "For God So Loved", True))
         self.assertTrue(pb.chunks(self.bsb[("Matthew", 1, 19)])[0].para)
 
+    def test_paragraph_styles(self):
+        self.assertEqual(pb.chunks(self.bsb[("John", 3, 16)])[0].style, "reg")
+        for par, style in [("<p class=|reg|>", "reg"), ("<p class=|indent1|>", "indent1"),
+                           ("<p class=|indent2|>", "indent2"),
+                           ("<p class=|indent1stlinered|>", "indent1stline"),   # Jesus' words
+                           ("<p class=|indentred2|>", "indent2"),
+                           ("<p class=|tab1stlinered|>", "tab1stline"),
+                           ("<p class=|list1|>", "list1"), ("<p class=|selah|>", "indent2"),
+                           ("<p class=|hdg|>", "reg"), ("<p>", "reg"), ("", "reg")]:
+            self.assertEqual(pb.paragraph_style(par), style, par)
+
     def greek_of(self, ref):
         words = self.bsb[ref]
         return {c.text: ([words[i].greek for i in c.own], [words[i].greek for i in c.merged])
@@ -317,6 +328,16 @@ class RealDataTests(unittest.TestCase):
                       pb.text_of(pb.chunks(self.bsb[("John", 3, 13)])))
         self.assertIn("testified about—He is baptizing",
                       pb.text_of(pb.chunks(self.bsb[("John", 3, 26)])))
+
+    def test_poetry_and_list_lines(self):
+        def styles(ref):
+            return [(c.text, c.style) for c in pb.chunks(self.bsb[ref]) if c.para]
+        # The genealogy, set as lines: a stanza starts at verse 2, verse 11 is set further in
+        self.assertEqual(styles(("Matthew", 1, 2))[0][1], "indent1stline")
+        self.assertIn("indent2", [s for _t, s in styles(("Matthew", 1, 11))])
+        # Jesus quoting Scripture (red letters in print): the same styles
+        self.assertIn("indent1stline", [s for _t, s in styles(("Matthew", 4, 4))])
+        self.assertEqual({s for _t, s in styles(("John", 3, 16))}, {"reg"})
 
 
 if __name__ == "__main__":

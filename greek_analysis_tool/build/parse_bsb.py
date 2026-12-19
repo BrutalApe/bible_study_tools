@@ -111,6 +111,7 @@ class BsbWord:
     after: str = ""          # punctuation and closing quotes, glued to the end
     heading: str = ""        # a section heading that starts here
     para: bool = False       # a new paragraph starts here
+    style: str = ""          # its BSB style (paragraph_style), when para
     key: str = field(init=False)
 
     def __post_init__(self):
@@ -125,8 +126,29 @@ class Chunk:
     after: str = ""
     heading: str = ""
     para: bool = False
+    style: str = ""
     own: list = field(default_factory=list)       # indexes of the BsbWords it translates
     merged: list = field(default_factory=list)    # indexes of 'vvv' / '. . .' words folded in
+
+
+# How a new paragraph is set, from the classes in the BSB's Par column: prose
+# ("reg"), poetry lines ("indent1", and "indent2" further in, "indent1stline"
+# starting a stanza), lists ("list1", "list1stline") and a first line set in
+# ("tab1stline", the letters in Acts and Revelation). The red-letter versions
+# ("red", "indentred1", "indent1stlinered"...) are the same styles for Jesus'
+# words; the one "selah" (Hebrews 8:9, quoting) sits with indent2.
+PARAGRAPH_STYLES = ("reg", "indent1", "indent1stline", "indent2", "list1", "list1stline",
+                    "tab1stline")
+STYLE_CLASS = re.compile(r"<p class=\|([a-z0-9]+)\|")
+
+
+def paragraph_style(par):
+    """The style of the paragraph a Par cell starts ("reg" if it names none we know)."""
+    m = STYLE_CLASS.search(par)
+    name = m.group(1).replace("red", "") if m else ""
+    if name == "selah":
+        return "indent2"
+    return name if name in PARAGRAPH_STYLES else "reg"
 
 
 def read_bsb(path=SOURCE_FILE):
@@ -151,7 +173,8 @@ def read_bsb(path=SOURCE_FILE):
                 # punctuation, then closing quotes; 'End text' holds more of them
                 after=closing + _punct(r[PUNCT]) + _punct(r[END_QUOTE]) + _punct(r[END_TEXT]),
                 heading=_clean(r[HEADING]),
-                para="<p" in r[PARA] or bool(r[HEADING].strip())))
+                para="<p" in r[PARA] or bool(r[HEADING].strip()),
+                style=paragraph_style(r[PARA]) if "<p" in r[PARA] or r[HEADING].strip() else ""))
     for words in verses.values():
         words.sort(key=lambda w: w.greek_sort)
     return dict(verses)
@@ -163,17 +186,18 @@ def chunks(words):
     paragraph start to the neighbouring chunks; 'vvv' and '. . .' words are
     folded into a neighbouring chunk (see below)."""
     out = []
-    before, heading, para = "", "", False     # waiting for the next chunk
+    before, heading, para, style = "", "", False, ""     # waiting for the next chunk
     folded = []          # ('vvv' / '. . .' word, the chunk after it, the chunk its marker points to)
     for i in sorted(range(len(words)), key=lambda i: words[i].bsb_sort):
         w = words[i]
         heading = heading or w.heading
         para = para or w.para
+        style = style or w.style
         text = " ".join(MARKERS.sub(" ", w.english).split())
         if any(c.isalnum() for c in text):
             out.append(Chunk(text, before=before + w.before, after=w.after,
-                             heading=heading, para=para, own=[i]))
-            before, heading, para = "", "", False
+                             heading=heading, para=para, style=style, own=[i]))
+            before, heading, para, style = "", "", False, ""
             continue
         # A marker row. What's left of it ('(' in '( -') and its punctuation stay:
         # opening marks go on the next chunk, the rest on the one before.
@@ -354,7 +378,8 @@ SCHEMA = """
         id INTEGER PRIMARY KEY,           -- BSB English order through the New Testament
         book_id INTEGER, chapter INTEGER, verse INTEGER,   -- the BSB's own numbering
         heading TEXT, para INTEGER,       -- a section heading / new paragraph starts here
-        before TEXT, text TEXT, after TEXT  -- text keeps [supplied] and {implied} marks
+        before TEXT, text TEXT, after TEXT,  -- text keeps [supplied] and {implied} marks
+        style TEXT                        -- how that paragraph is set: PARAGRAPH_STYLES
     );
     CREATE TABLE bsb_links (
         bsb_id INTEGER, word_id INTEGER,  -- bsb_words.id -> words.id
@@ -403,7 +428,7 @@ def add_bsb_tables(db, path=SOURCE_FILE):
         words = bsb[ref]
         for c in chunks(words):
             rows.append((book_ids[ref[0]], ref[1], ref[2], c.heading, int(c.para),
-                         c.before, c.text, c.after))
+                         c.before, c.text, c.after, c.style if c.para else ""))
             bsb_id = len(rows)
             seen = set()
             for i, merged in [(i, 0) for i in c.own] + [(i, 1) for i in c.merged]:
@@ -416,7 +441,7 @@ def add_bsb_tables(db, path=SOURCE_FILE):
                         for e in usage_words(c.text):
                             usage[(strongs_of[wid], e)] += 1
     db.executemany("INSERT INTO bsb_words (id, book_id, chapter, verse, heading, para, before, "
-                   "text, after) VALUES (?,?,?,?,?,?,?,?,?)",
+                   "text, after, style) VALUES (?,?,?,?,?,?,?,?,?,?)",
                    [(n, *r) for n, r in enumerate(rows, 1)])
     db.executemany("INSERT INTO bsb_links VALUES (?,?,?)", link_rows)
     db.executemany("INSERT INTO bsb_usage VALUES (?,?,?)", [(s, e, n) for (s, e), n in usage.items()])

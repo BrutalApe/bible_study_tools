@@ -10,6 +10,7 @@ Files go to a temporary folder (see test_bible_study.TempFiles).
 
 import importlib.util
 import os
+import re
 import sqlite3
 import sys
 import unittest
@@ -36,28 +37,36 @@ _spec.loader.exec_module(parse_bsb)
 # The words of test_bible_study.WORDS, by their ids in make_word_db's database
 BIBLOS, GENESEOS, ABRAAM, HOUTOS, GAR, EGAPESEN, MONOGENE, AUTOU = range(1, 9)
 
-# BSB pieces: (id, book_id, chapter, verse, heading, para, before, text, after)
+# BSB pieces: (id, book_id, chapter, verse, heading, para, before, text, after, style)
 PIECES = [
-    (1, 1, 1, 1, "The Genealogy of Jesus", 1, "", "[This is the] record", ""),
-    (2, 1, 1, 1, "", 0, "", "of the genealogy", "."),
-    (3, 1, 1, 2, "", 1, "", "Abraham", "—"),            # not linked; a dash
-    (4, 1, 1, 2, "", 0, "", "and", "."),
-    (5, 4, 3, 16, "For God So Loved the World", 1, "“", "For", ""),
-    (6, 4, 3, 16, "", 0, "", "God", ""),                 # not linked
-    (7, 4, 3, 16, "", 0, "", "so", ""),
-    (8, 4, 3, 16, "", 0, "", "loved", ""),
-    (9, 4, 3, 16, "", 0, "", "[His] one and only Son", ".”"),
+    (1, 1, 1, 1, "The Genealogy of Jesus", 1, "", "[This is the] record", "", "reg"),
+    (2, 1, 1, 1, "", 0, "", "of the genealogy", ".", ""),
+    (3, 1, 1, 2, "", 1, "", "Abraham", "—", "indent1stline"),   # not linked; a dash; the
+    (4, 1, 1, 2, "", 0, "", "and", ".", ""),                     # genealogy's lines set in
+    (5, 4, 3, 16, "For God So Loved the World", 1, "“", "For", "", "reg"),
+    (6, 4, 3, 16, "", 0, "", "God", "", ""),                     # not linked
+    (7, 4, 3, 16, "", 0, "", "so", "", ""),
+    (8, 4, 3, 16, "", 0, "", "loved", "", ""),
+    (9, 4, 3, 16, "", 0, "", "[His] one and only Son", ".”", ""),
 ]
 # (piece id, word id, merged): αὐτοῦ (not in Nestle-Aland) is folded into "Son"
 LINKS = [(1, BIBLOS, 0), (2, GENESEOS, 0), (5, GAR, 0), (7, HOUTOS, 0), (8, EGAPESEN, 0),
          (9, MONOGENE, 0), (9, AUTOU, 1)]
 
 
-def add_bsb(path):
-    """Add the BSB tables to a database made by make_word_db."""
+def add_bsb(path, styles=True):
+    """Add the BSB tables to a database made by make_word_db (styles=False:
+    as databases built before the paragraph styles were kept)."""
     db = sqlite3.connect(path)
-    db.executescript(parse_bsb.SCHEMA)
-    db.executemany("INSERT INTO bsb_words VALUES (?,?,?,?,?,?,?,?,?)", PIECES)
+    schema = parse_bsb.SCHEMA
+    if not styles:
+        schema = re.sub(r"after TEXT,(.*)\n\s*style TEXT[^\n]*", r"after TEXT \1", schema)
+        assert "style TEXT" not in schema, schema
+    db.executescript(schema)
+    columns = "id, book_id, chapter, verse, heading, para, before, text, after"
+    db.executemany(f"INSERT INTO bsb_words ({columns}{', style' if styles else ''}) "
+                   f"VALUES ({', '.join('?' * (10 if styles else 9))})",
+                   PIECES if styles else [p[:9] for p in PIECES])
     db.executemany("INSERT INTO bsb_links VALUES (?,?,?)", LINKS)
     db.commit()
     db.close()
@@ -80,12 +89,12 @@ class ReaderTests(base.TempFiles):
     def shown(self, panel):
         return [testing.text_of(w) for w in testing.widgets(panel)]
 
-    def install(self, bsb=True):
+    def install(self, bsb=True, styles=True):
         if os.path.exists(self.db_path):
             os.remove(self.db_path)
         self.install_database()
         if bsb:
-            add_bsb(self.db_path)
+            add_bsb(self.db_path, styles)
         self.app.publish(DATABASE_MESSAGE)            # as Setup does
         return self.panel(ReaderPanel)
 
@@ -158,10 +167,31 @@ class ReaderTests(base.TempFiles):
         self.assertEqual(t.get("1.0", "end-1c"),
                          "Matthew 1\nThe Genealogy of Jesus\n"
                          "1This is the record of the genealogy.\n2Abraham—and.")
+        # The genealogy's lines are set in, as the BSB prints them: a stanza's
+        # first line, wrapping further in
+        step = reader.font.measure("0") * 3
+        prose, poetry = t.search("1This", "1.0"), t.search("2Abraham", "1.0")
+        self.assertIn("para_reg", t.tag_names(prose))
+        self.assertIn("para_indent1stline", t.tag_names(poetry))
+        self.assertIn("para_indent1stline", t.tag_names(t.search("and.", "1.0")))
+        self.assertEqual([int(t.tag_cget("para_indent1stline", m)) for m in ("lmargin1", "lmargin2")],
+                         [step, 2 * step])
+        self.assertEqual(int(t.tag_cget("para_reg", "lmargin1")), 0)
+        self.assertGreater(t.bbox(poetry)[0], t.bbox(prose)[0] + step // 2, "set in on screen")
         self.assertTrue(reader.btn_prev.instate(["disabled"]))
         reader.step(1)                                # Matthew 2: no text in this database
         self.assertEqual((reader.book, reader.chapter), ("Matthew", 2))
         self.assertFalse(reader.btn_prev.instate(["disabled"]))
+
+    def test_a_database_built_before_the_paragraph_styles(self):
+        """Older databases have no style column: every paragraph is prose."""
+        reader = self.install(styles=False)
+        reader.show_chapter("Matthew", 1)
+        t = reader.text
+        self.assertEqual(t.get("1.0", "end-1c"),
+                         "Matthew 1\nThe Genealogy of Jesus\n"
+                         "1This is the record of the genealogy.\n2Abraham—and.")
+        self.assertIn("para_reg", t.tag_names(t.search("2Abraham", "1.0")))
 
     # ---- from the English to the Greek -------------------------------------------------
 

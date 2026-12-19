@@ -109,6 +109,10 @@ class WordDB:
             self.has_bsb = self.db.execute(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table' "
                 "AND name IN ('bsb_words', 'bsb_links')").fetchone()[0] == 2
+            # How each paragraph is set (poetry, lists): databases built
+            # before it was kept have every paragraph as prose
+            self.bsb_styles = self.has_bsb and "style" in [
+                row[1] for row in self.db.execute("PRAGMA table_info(bsb_words)")]
             # Every column the screen shows is there (a word, if any, can be read).
             self.db.execute(f"SELECT {self.WORD_COLS} FROM words w JOIN books b "
                             "ON b.id = w.book_id LIMIT 1").fetchall()
@@ -149,8 +153,10 @@ class WordDB:
 
     def bsb_chapter(self, book_id, chapter):
         """A chapter of the BSB in reading order, one row per piece of English:
-        (piece id, verse, heading, new paragraph, before, text, after, word ids).
-        A heading or new paragraph starts before the piece; text keeps the
+        (piece id, verse, heading, paragraph, before, text, after, word ids).
+        A heading or new paragraph starts before the piece: paragraph is how
+        it's set (parse_bsb.PARAGRAPH_STYLES: "reg" for prose, "indent1" for
+        a poetry line...), "" if the piece doesn't start one. Text keeps the
         BSB's [supplied] and {implied} marks; word ids are the words it
         translates, in text order (none for the few the build couldn't link)."""
         links = {}
@@ -159,7 +165,9 @@ class WordDB:
                 "WHERE p.book_id = ? AND p.chapter = ? ORDER BY l.word_id", (book_id, chapter)):
             links.setdefault(bsb_id, []).append(word_id)
         return [row + (links.get(row[0], []),) for row in self.db.execute(
-            "SELECT id, verse, heading, para, before, text, after FROM bsb_words "
+            "SELECT id, verse, heading, CASE WHEN para THEN "
+            + ("COALESCE(NULLIF(style, ''), 'reg')" if self.bsb_styles else "'reg'")
+            + " ELSE '' END, before, text, after FROM bsb_words "
             "WHERE book_id = ? AND chapter = ? ORDER BY id", (book_id, chapter))]
 
     def bsb_pieces(self, word_ids):

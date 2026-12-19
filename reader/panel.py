@@ -44,6 +44,19 @@ HEADINGS = {"english": "Literal"}
 SUPPLIED = re.compile(r"([\[\]{}])")      # the BSB's marks around supplied words
 
 
+# How each BSB paragraph style looks (parse_bsb.PARAGRAPH_STYLES): its first
+# line's indent and its wrapped lines' indent, in steps of three digits'
+# width, and the space above it in pixels.
+PARAGRAPH_LOOK = {
+    "reg": (0, 0, 6),               # prose
+    "tab1stline": (1, 0, 6),        # prose, its first line set in (letters)
+    "indent1": (1, 2, 1),           # a poetry line
+    "indent1stline": (1, 2, 8),     # a stanza's first line
+    "indent2": (2, 3, 1),           # a poetry line set further in
+    "list1": (1, 2, 1),
+    "list1stline": (1, 2, 8),
+}
+
 class ReaderPanel(ToolPanel):
     title = "Reader"
 
@@ -204,6 +217,13 @@ class ReaderPanel(ToolPanel):
                         offset=max(2, self.font.metrics("ascent") // 3))
         t.tag_configure("supplied", font=self.font_italic)
         t.tag_configure("hover", underline=True)
+        # How the BSB sets each paragraph (parse_bsb.PARAGRAPH_STYLES): poetry
+        # and list lines indented, with the rest of a line that wraps further
+        # in, and close together but for a stanza's first line, as printed.
+        step = self.font.measure("0") * 3
+        for style, (first, rest, above) in PARAGRAPH_LOOK.items():
+            t.tag_configure(f"para_{style}", lmargin1=first * step, lmargin2=rest * step,
+                            spacing1=above)
         for tag in ("marked", "chosen", "sel"):       # each drawn over the ones before
             t.tag_configure(tag)                      # (colored in on_theme)
             t.tag_raise(tag)
@@ -237,23 +257,25 @@ class ReaderPanel(ToolPanel):
         self.order.clear()
         self.chosen = self.hovered = None
         t.insert("end", f"{book} {chapter}", "title")
-        last_verse, last_after, supplied = None, "", False
+        last_verse, last_after, supplied, style = None, "", False, "reg"
         for piece, verse, head, para, before, text, after, word_ids in \
                 self.db.bsb_chapter(bid, chapter):
             if head:
                 t.insert("end", "\n")
                 t.insert("end", head, "heading")
+            style = para or style       # how this paragraph is set (indents)
+            line = f"para_{style}"
             # A new line for a heading or paragraph, else a space between
             # pieces (but none after a dash: the BSB closes them up)
             if head or para or last_verse is None:
-                t.insert("end", "\n")
+                t.insert("end", "\n", line)
             elif not last_after.endswith(("—", "–")):
-                t.insert("end", " ")
+                t.insert("end", " ", line)
             last_after = after
             if verse != last_verse:
-                t.insert("end", str(verse), ("verse", f"v{verse}"))
+                t.insert("end", str(verse), ("verse", f"v{verse}", line))
                 last_verse = verse
-            tags = ("piece", f"bsb{piece}")
+            tags = ("piece", f"bsb{piece}", line)
             t.insert("end", before, tags)
             for part in SUPPLIED.split(text):
                 if part in ("[", "{", "]", "}"):
