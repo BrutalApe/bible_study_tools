@@ -1,0 +1,282 @@
+"""
+Automated checks for the Reader (reader/panel.py) and its links with the
+Greek tool, on a small database like the real one with the Berean Standard
+Bible tables added (greek_analysis_tool/build/parse_bsb.py).
+
+Run from the bible_study_tools folder:   py -m unittest discover -s tests
+They open real windows briefly, so they need a screen (on Linux, DISPLAY).
+Files go to a temporary folder (see test_bible_study.TempFiles).
+"""
+
+import importlib.util
+import os
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import test_bible_study as base                                    # noqa: E402
+from test_bible_study import bible_study, pump                     # noqa: E402
+
+from first_run.window import DATABASE_MESSAGE                       # noqa: E402
+from greek_analysis_tool.panel import WORD_KIND, GreekAnalysisPanel  # noqa: E402
+from reader.panel import HINT, ReaderPanel                          # noqa: E402
+from shared.references import KIND, make_reference                  # noqa: E402
+from toolkit import testing, themes                                 # noqa: E402
+
+_spec = importlib.util.spec_from_file_location(
+    "parse_bsb", Path(base.__file__).resolve().parent.parent / "greek_analysis_tool" / "build"
+    / "parse_bsb.py")
+parse_bsb = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(parse_bsb)
+
+# The words of test_bible_study.WORDS, by their ids in make_word_db's database
+BIBLOS, GENESEOS, ABRAAM, HOUTOS, GAR, EGAPESEN, MONOGENE, AUTOU = range(1, 9)
+
+# BSB pieces: (id, book_id, chapter, verse, heading, para, before, text, after)
+PIECES = [
+    (1, 1, 1, 1, "The Genealogy of Jesus", 1, "", "[This is the] record", ""),
+    (2, 1, 1, 1, "", 0, "", "of the genealogy", "."),
+    (3, 1, 1, 2, "", 1, "", "Abraham", "—"),            # not linked; a dash
+    (4, 1, 1, 2, "", 0, "", "and", "."),
+    (5, 4, 3, 16, "For God So Loved the World", 1, "“", "For", ""),
+    (6, 4, 3, 16, "", 0, "", "God", ""),                 # not linked
+    (7, 4, 3, 16, "", 0, "", "so", ""),
+    (8, 4, 3, 16, "", 0, "", "loved", ""),
+    (9, 4, 3, 16, "", 0, "", "[His] one and only Son", ".”"),
+]
+# (piece id, word id, merged): αὐτοῦ (not in Nestle-Aland) is folded into "Son"
+LINKS = [(1, BIBLOS, 0), (2, GENESEOS, 0), (5, GAR, 0), (7, HOUTOS, 0), (8, EGAPESEN, 0),
+         (9, MONOGENE, 0), (9, AUTOU, 1)]
+
+
+def add_bsb(path):
+    """Add the BSB tables to a database made by make_word_db."""
+    db = sqlite3.connect(path)
+    db.executescript(parse_bsb.SCHEMA)
+    db.executemany("INSERT INTO bsb_words VALUES (?,?,?,?,?,?,?,?,?)", PIECES)
+    db.executemany("INSERT INTO bsb_links VALUES (?,?,?)", LINKS)
+    db.commit()
+    db.close()
+
+
+class ReaderTests(base.TempFiles):
+    def setUp(self):
+        super().setUp()
+        self.app = bible_study.make_app()
+        self.addCleanup(testing.close_window, self.app.root)
+        self.app.root.geometry("1200x800")
+        pump(self.app, 0.1)
+
+    def panel(self, tool):
+        return next(p for p in self.app.panels if type(p) is tool and p.winfo_exists())
+
+    def labels(self, kind, item):
+        return [label for label, _f in self.app.actions_for(kind, item)]
+
+    def shown(self, panel):
+        return [testing.text_of(w) for w in testing.widgets(panel)]
+
+    def install(self, bsb=True):
+        if os.path.exists(self.db_path):
+            os.remove(self.db_path)
+        self.install_database()
+        if bsb:
+            add_bsb(self.db_path)
+        self.app.publish(DATABASE_MESSAGE)            # as Setup does
+        return self.panel(ReaderPanel)
+
+    def click(self, reader, piece, double=False):
+        """Click the middle of a piece of English's first letter, as the mouse
+        would. (Tk can't make a double-click, so that's handed straight to
+        the Reader.)"""
+        self.app.notebook.select(reader)
+        t = reader.text
+        t.see(t.tag_ranges(f"bsb{piece}")[0])
+        pump(self.app, 0.05)
+        x, y, w, h = t.bbox(t.tag_ranges(f"bsb{piece}")[0])
+        x, y = x + w // 2, y + h // 2
+        t.event_generate("<Button-1>", x=x, y=y)
+        t.event_generate("<ButtonRelease-1>", x=x, y=y)
+        if double:
+            reader._double_click(SimpleNamespace(x=x, y=y))
+        pump(self.app, 0.15)       # past the Greek tool's pause before it tells the others
+
+    def marked(self, reader):
+        t = reader.text
+        ranges = t.tag_ranges("marked")
+        return [t.get(a, b) for a, b in zip(ranges[::2], ranges[1::2])]
+
+    # ---- the database -------------------------------------------------------------
+
+    def test_waits_for_a_database_with_the_bsb(self):
+        reader = self.panel(ReaderPanel)
+        john = make_reference("John", 3, 16)
+        self.assertIsNone(reader.text)
+        self.assertIn("The Greek word database isn't installed yet", self.shown(reader))
+
+        self.install(bsb=False)                       # an older database: Greek only
+        self.assertIsNone(reader.text)
+        self.assertIn("This Greek word database has no English text", self.shown(reader))
+        self.assertNotIn("Open in Reader", self.labels(KIND, john))
+        greek = self.panel(GreekAnalysisPanel)
+        greek.view.go("John", 3, 16)
+        self.assertNotIn("Show its English in the Reader",
+                         self.labels(WORD_KIND, greek.view.selected_word()["id"]))
+
+        self.install()                                # built again with the BSB
+        self.assertIsNotNone(reader.text)
+        self.assertIn("Open in Reader", self.labels(KIND, john))
+        self.assertNotIn("Open in Reader", self.labels(KIND, make_reference("Psalms", 23, 1)))
+        # the Greek tool reads the new database too, and stays where it was
+        greek = self.panel(GreekAnalysisPanel)
+        self.assertTrue(greek.view.db.has_bsb)
+        self.assertEqual((greek.view.v_book.get(), greek.view.v_chapter.get()), ("John", "3"))
+
+    # ---- the text --------------------------------------------------------------------
+
+    def test_chapter_text(self):
+        reader = self.install()
+        dict(self.app.actions_for(KIND, make_reference("John", 3, 16)))["Open in Reader"]()
+        self.assertIs(self.app.current_panel(), reader)
+        t = reader.text
+        self.assertEqual(t.get("1.0", "end-1c"),
+                         "John 3\nFor God So Loved the World\n"
+                         "16“For God so loved His one and only Son.”")
+        self.assertEqual(self.marked(reader),                  # the verse asked for
+                         ["“For", "God", "so", "loved", "His one and only Son.”"])
+        start = t.search("16", "1.0")
+        self.assertIn("verse", t.tag_names(start))
+        self.assertIn("heading", t.tag_names(t.search("For God So", "1.0")))
+        self.assertIn("supplied", t.tag_names(t.search("His", "1.0")))     # [His]
+        self.assertNotIn("supplied", t.tag_names(t.search("one and", "1.0")))
+
+        reader.show_chapter("Matthew", 1)
+        self.assertEqual(t.get("1.0", "end-1c"),
+                         "Matthew 1\nThe Genealogy of Jesus\n"
+                         "1This is the record of the genealogy.\n2Abraham—and.")
+        self.assertTrue(reader.btn_prev.instate(["disabled"]))
+        reader.step(1)                                # Matthew 2: no text in this database
+        self.assertEqual((reader.book, reader.chapter), ("Matthew", 2))
+        self.assertFalse(reader.btn_prev.instate(["disabled"]))
+
+    # ---- from the English to the Greek -------------------------------------------------
+
+    def test_click_lists_the_greek_and_double_click_opens_it(self):
+        reader = self.install()
+        reader.go("John", 3)
+        self.assertEqual(reader.v_detail.get(), HINT)
+        self.assertTrue(reader.btn_greek.instate(["disabled"]))
+
+        son = 9
+        self.click(reader, son)
+        self.assertEqual(reader.chosen, son)
+        self.assertEqual(reader.v_detail.get(),
+                         "“His one and only Son” (John 3:16) translates these 2 Greek words.")
+        rows = reader.details.get_children()
+        self.assertEqual([reader.details.item(r, "values")[1] for r in rows], ["μονογενῆ", "αὐτοῦ"])
+        self.assertEqual(list(reader.details.item(rows[1], "tags")), ["nonna"])   # not in Nestle-Aland
+        self.assertFalse(reader.btn_greek.instate(["disabled"]))
+
+        self.click(reader, son, double=True)          # opens the Greek tool there
+        greek = self.panel(GreekAnalysisPanel)
+        self.assertIs(self.app.current_panel(), greek)
+        self.assertTrue(greek.view.v_non_na.get())    # αὐτοῦ needs it
+        selected = [greek.view.tree.item(i, "values")[1] for i in greek.view.tree.selection()]
+        self.assertEqual(selected, ["μονογενῆ", "αὐτοῦ"])
+        self.assertEqual(self.marked(reader), ["His one and only Son.”"])   # told back
+
+    def test_english_without_a_greek_word(self):
+        reader = self.install()
+        reader.go("John", 3)
+        self.click(reader, 6)                          # "God"
+        self.assertIn("isn't linked to a Greek word", reader.v_detail.get())
+        self.assertEqual(reader.details.get_children(), ())
+        self.assertTrue(reader.btn_greek.instate(["disabled"]))
+        reader.open_in_greek()                         # nothing to open
+        self.assertIs(self.app.current_panel(), self.panel(ReaderPanel))
+
+    def test_keys_move_between_pieces(self):
+        reader = self.install()
+        reader.go("John", 3)
+        self.app.notebook.select(reader)
+        pump(self.app, 0.05)
+        reader.text.focus_force()
+        pump(self.app, 0.05)
+        reader.text.event_generate("<Right>")
+        self.assertEqual(reader.chosen, 5)            # the first piece
+        reader.text.event_generate("<Right>")
+        reader.text.event_generate("<Right>")
+        self.assertEqual(reader.chosen, 7)
+        reader.text.event_generate("<Left>")
+        self.assertEqual(reader.chosen, 6)
+        reader.text.event_generate("<Return>")        # "God" has no Greek word: stays here
+        self.assertIs(self.app.current_panel(), reader)
+        reader.text.event_generate("<Right>")
+        reader.text.event_generate("<Return>")
+        greek = self.panel(GreekAnalysisPanel)
+        self.assertIs(self.app.current_panel(), greek)
+        self.assertEqual(greek.view.selected_word()["greek"], "Οὕτως")
+
+    # ---- from the Greek to the English -------------------------------------------------
+
+    def test_greek_selection_marks_the_english(self):
+        reader = self.install()
+        reader.go("John", 3)
+        greek = self.panel(GreekAnalysisPanel)
+        greek.view.show_words([EGAPESEN])
+        pump(self.app, 0.15)
+        self.assertEqual(self.marked(reader), ["loved"])
+        greek.view.tree.selection_remove(greek.view.tree.selection())
+        pump(self.app, 0.15)
+        self.assertEqual(self.marked(reader), [])
+        greek.view.go("Matthew", 1, 1)                # another chapter: nothing to mark here
+        pump(self.app, 0.15)
+        self.assertEqual(self.marked(reader), [])
+
+        # "Show its English in the Reader" on a Greek word's menu
+        greek.view.show_words([HOUTOS])
+        dict(self.app.actions_for(WORD_KIND, HOUTOS))["Show its English in the Reader"]()
+        self.assertIs(self.app.current_panel(), reader)
+        self.assertEqual(reader.pieces[reader.chosen][1], "so")
+        # a word with no English of its own (Ἀβραὰμ isn't linked here)
+        dict(self.app.actions_for(WORD_KIND, ABRAAM))["Show its English in the Reader"]()
+        self.assertEqual((reader.book, reader.chapter), ("Matthew", 1))
+        self.assertIn("has no English of its own", reader.v_detail.get())
+
+    # ---- the rest of a tool --------------------------------------------------------------
+
+    def test_move_to_a_window_keeps_the_place(self):
+        reader = self.install()
+        reader.go("John", 3)
+        self.click(reader, 8)
+        self.app.notebook.select(reader)
+        self.app.tab_to_window()
+        moved = self.panel(ReaderPanel)
+        self.assertIsNot(moved, reader)
+        self.assertEqual((moved.book, moved.chapter, moved.chosen), ("John", 3, 8))
+        self.assertIn("“loved”", moved.v_detail.get())
+
+    def test_themes_and_layout(self):
+        reader = self.install()
+        reader.go("John", 3)
+        self.click(reader, 9)
+        self.app.notebook.select(reader)
+        for name in ("Dark", "High contrast dark", "Light"):
+            self.app.set_theme(name)
+            pump(self.app, 0.05)
+            self.assertEqual(str(reader.text.tag_cget("chosen", "background")),
+                             themes.current()["select"])
+        root = self.app.root
+        for size in ((1200, 800), root.minsize()):
+            root.geometry("%dx%d" % size)
+            pump(self.app, 0.15)
+            with self.subTest(size=size):
+                self.assertEqual(testing.layout_problems(root), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

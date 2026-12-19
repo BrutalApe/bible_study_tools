@@ -26,6 +26,7 @@ from first_run.window import open_setup
 from greek_analysis_tool.panel import GreekAnalysisPanel
 from highlights.panel import HighlightsPanel
 from notes.panel import NotesPanel
+from reader.panel import ReaderPanel
 from toolkit.app import ToolApp
 from toolkit.blocks import show_error
 from toolkit.settings import Settings
@@ -36,6 +37,7 @@ from verse_referencer.panel import VerseReferencerPanel
 TOOLS = [
     NotesPanel,
     VerseReferencerPanel,
+    ReaderPanel,
     GreekAnalysisPanel,
     HighlightsPanel,
 ]
@@ -44,6 +46,7 @@ TOOLS = [
 START_TABS = [
     NotesPanel,
     VerseReferencerPanel,
+    ReaderPanel,
     GreekAnalysisPanel,
 ]
 

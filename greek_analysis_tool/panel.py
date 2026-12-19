@@ -5,9 +5,12 @@ All the screen code lives in GreekView (greek_analysis_tool.py), which the
 stand-alone program and the .exe also use. This file only connects it to the
 Bible Study window:
   * "Open in Greek tool" on every New Testament reference's right-click menu
-  * right-click a word row for actions on its verse (e.g. "Add to notes")
-    and to highlight the word, here or everywhere
+  * right-click a word row for actions on the word (e.g. "Show its English
+    in the Reader") and its verse (e.g. "Add to notes"), and to highlight
+    the word, here or everywhere
   * highlighted rows are colored, and the Highlight filter shows only them
+  * selecting rows tells the other tools (WORDS_MESSAGE), so the Reader can
+    mark their English
 """
 
 from tkinter import ttk
@@ -22,11 +25,13 @@ from toolkit.blocks import button_row, heading, label, popup_menu
 from .greek_analysis_tool import DatabaseUnusable, GreekView, WordDB
 
 STRONGS_KIND = "strongs"    # app.add_action() kind for a Strong's number, e.g. "26"
+WORD_KIND = "greek word"    # app.add_action() kind for one word: its id (WordDB.words_by_id)
+WORDS_MESSAGE = "greek words selected"   # app.publish(WORDS_MESSAGE, word_ids=[...])
 
 
 class GreekAnalysisPanel(ToolPanel):
     title = "Greek Analysis"
-    _db = None              # the word database, loaded once and shared
+    _db = None              # the word database, loaded once (until Setup installs another) and shared
     _db_problem = None      # why it can't be read (DatabaseUnusable), until Setup replaces it
 
     @classmethod
@@ -57,9 +62,12 @@ class GreekAnalysisPanel(ToolPanel):
 
     @classmethod
     def register(cls, app):
-        # Setup installed a database: read it, even if the last one was damaged.
-        # (Subscribed before any tab opens, so it runs before database_arrived.)
-        app.subscribe(DATABASE_MESSAGE, lambda: setattr(cls, "_db_problem", None))
+        # Setup installed a database: read it next time it's asked for, even
+        # if the last one was damaged. (Subscribed before any tab opens, so it
+        # runs before any tool's database_arrived.)
+        def forget_database():
+            cls._db = cls._db_problem = None
+        app.subscribe(DATABASE_MESSAGE, forget_database)
         app.add_action(KIND, "Open in Greek tool",
                        lambda ref: cls.open_reference(app, ref),
                        # New Testament books only, and only chapters that exist
@@ -75,6 +83,14 @@ class GreekAnalysisPanel(ToolPanel):
         if panel.view:
             panel.view.set_highlight_filter(0)
             panel.view.go(ref.book, ref.ch1, ref.v1)
+
+    @staticmethod
+    def show_words(app, word_ids):
+        """Open the chapter of these words (WordDB ids) and select them."""
+        panel = app.show_tool(GreekAnalysisPanel)
+        if panel.view:
+            panel.view.set_highlight_filter(0)
+            panel.view.show_words(word_ids)
 
     @staticmethod
     def find_strongs(app, strongs):
@@ -119,17 +135,40 @@ class GreekAnalysisPanel(ToolPanel):
         self.view = GreekView(self, db, fonts=(themes.ui_font(11),
                                                themes.ui_font(10, bold=True)))
         self.view.on_row_menu = self.show_word_menu
+        self.view.on_select = self.words_selected
         self.view.enable_highlights(self)
-        for sequence, func in self.view.shortcuts().items():   # once: the view is
-            self.bind_key(sequence, func)                         # only ever made once
+        if not getattr(self, "_keys_bound", False):
+            # Once, for whichever view there is: a new database makes a new one
+            self._keys_bound = True
+            for sequence in self.view.shortcuts():
+                self.bind_key(sequence,
+                              lambda s=sequence: self.view and self.view.shortcuts()[s]())
 
     def database_arrived(self):
-        """Setup just installed the database: swap the message for the tool."""
-        if self.view is None and self.winfo_exists():
-            for child in self.winfo_children():
-                child.destroy()
-            self.build()
-            self.on_theme(themes.current())
+        """Setup just installed a database (the first, or a new one): build
+        the tool again with it, showing what it showed."""
+        if not self.winfo_exists():
+            return
+        if getattr(self, "_pending_select", None):     # the old database's words
+            self.after_cancel(self._pending_select)
+            self._pending_select = None
+        state = self.save_state()
+        for child in self.winfo_children():
+            child.destroy()
+        self.build()
+        self.on_theme(themes.current())
+        self.load_state(state)
+
+    def words_selected(self, word_ids):
+        """Tell the other tools, once the selection settles (holding down an
+        arrow key moves it many times a second)."""
+        if getattr(self, "_pending_select", None):
+            self.after_cancel(self._pending_select)
+
+        def send():
+            self._pending_select = None
+            self.app.publish(WORDS_MESSAGE, word_ids=word_ids)
+        self._pending_select = self.after(80, send)
 
     def highlights_changed(self):
         if self.view:
@@ -185,8 +224,10 @@ class GreekAnalysisPanel(ToolPanel):
         everywhere = (hl.strongs_key(word["strongs"]),
                       {"kind": "strongs", "strongs": word["strongs"], "text": word["lemma"]})
         items = reference_menu_items(self.app, [ref], GreekAnalysisPanel)
+        # actions on the word itself (e.g. the Reader's), then highlights
         # from the narrowest (this one word) to the widest (every form of it)
-        items[2:2] = [
+        word_actions = self.app.actions_for(WORD_KIND, word["id"], exclude=GreekAnalysisPanel)
+        items[2:2] = word_actions + ([None] if word_actions else []) + [
             (f"Highlight this word ({word['greek']})", hl.color_menu_items(self.app, [here])),
             (f"Highlight this exact form everywhere ({word['greek']})",
              hl.color_menu_items(self.app, [form])),

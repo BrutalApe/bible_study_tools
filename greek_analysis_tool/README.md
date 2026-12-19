@@ -34,7 +34,7 @@ This reads the STEPBible files in `build\source\` and writes `data\nt.sqlite` (a
 
 ### English-to-Greek word links (optional)
 
-Also save the Berean Standard Bible's translation tables, https://bereanbible.com/bsb_tables.tsv (85 MB, public domain), in `build\source\` as `bsb_tables.tsv`. The build then adds the BSB New Testament, with every piece of its English linked to the Greek words it translates (about 15 seconds in all). It prints how many Greek words it linked: 99.9% of them; the few left over are where the BSB's Greek text differs from STEPBible's.
+Also save the Berean Standard Bible's translation tables, https://bereanbible.com/bsb_tables.tsv (85 MB, public domain), in `build\source\` as `bsb_tables.tsv`. The build then adds the BSB New Testament, with every piece of its English linked to the Greek words it translates (about 15 seconds in all). It prints how many Greek words it linked: 99.9% of them; the few left over are where the BSB's Greek text differs from STEPBible's. Bible Study's **Reader** tab shows the text and its links: click a word to see its Greek, double-click to open it in the Greek tool (`..\reader\`).
 
 The tables have one row per Greek word, with its BSB English and that English's place in the BSB. `build\parse_bsb.py` puts the English back in order, links each word to the STEPBible word with the same spelling (or else the same Strong's number), and adds three tables:
 

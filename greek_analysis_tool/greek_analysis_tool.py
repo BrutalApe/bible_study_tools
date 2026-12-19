@@ -83,7 +83,9 @@ class WordDB:
 
     WORD_COLS = ("b.name, w.book_id, w.chapter, w.verse, w.greek, w.translit, w.english, w.strongs, "
                  "w.strongs_gloss, w.lemma, w.grammar, w.grammar_full, w.in_na, w.word_num, "
-                 "w.greek_plain")
+                 "w.greek_plain, w.id")
+    ID = 15             # where w.id is in a row
+    BATCH = 500         # ids per query: older SQLite allows only 999 values in one
 
     def __init__(self, path=None):
         path = Path(path or resource_path("data/nt.sqlite"))
@@ -102,6 +104,11 @@ class WordDB:
                 disk.close()
             self.books = self.db.execute("SELECT id, name, chapters FROM books ORDER BY id").fetchall()
             self.meta = dict(self.db.execute("SELECT key, value FROM meta"))
+            # The Berean Standard Bible and its links to the words, if the
+            # database was built with them (build/parse_bsb.py)
+            self.has_bsb = self.db.execute(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' "
+                "AND name IN ('bsb_words', 'bsb_links')").fetchone()[0] == 2
             # Every column the screen shows is there (a word, if any, can be read).
             self.db.execute(f"SELECT {self.WORD_COLS} FROM words w JOIN books b "
                             "ON b.id = w.book_id LIMIT 1").fetchall()
@@ -124,6 +131,52 @@ class WordDB:
         if not include_non_na:
             sql += " AND w.in_na = 1"
         return self.db.execute(sql + " ORDER BY w.verse, w.word_num", (book_id, chapter)).fetchall()
+
+    def words_by_id(self, ids):
+        """The words with these ids (rows as chapter() gives them), in text order."""
+        rows = []
+        for chunk in self._batches(ids):
+            rows += self.db.execute(
+                f"SELECT {self.WORD_COLS} FROM words w JOIN books b ON b.id = w.book_id "
+                f"WHERE w.id IN ({', '.join('?' * len(chunk))})", chunk).fetchall()
+        return sorted(rows, key=lambda row: row[self.ID])
+
+    def _batches(self, ids):
+        ids = sorted(set(ids))
+        return [ids[i:i + self.BATCH] for i in range(0, len(ids), self.BATCH)]
+
+    # ---- the Berean Standard Bible (only when has_bsb) --------------------
+
+    def bsb_chapter(self, book_id, chapter):
+        """A chapter of the BSB in reading order, one row per piece of English:
+        (piece id, verse, heading, new paragraph, before, text, after, word ids).
+        A heading or new paragraph starts before the piece; text keeps the
+        BSB's [supplied] and {implied} marks; word ids are the words it
+        translates, in text order (none for the few the build couldn't link)."""
+        links = {}
+        for bsb_id, word_id in self.db.execute(
+                "SELECT l.bsb_id, l.word_id FROM bsb_links l JOIN bsb_words p ON p.id = l.bsb_id "
+                "WHERE p.book_id = ? AND p.chapter = ? ORDER BY l.word_id", (book_id, chapter)):
+            links.setdefault(bsb_id, []).append(word_id)
+        return [row + (links.get(row[0], []),) for row in self.db.execute(
+            "SELECT id, verse, heading, para, before, text, after FROM bsb_words "
+            "WHERE book_id = ? AND chapter = ? ORDER BY id", (book_id, chapter))]
+
+    def bsb_pieces(self, word_ids):
+        """The BSB pieces that translate these words: (piece id, book_id,
+        chapter, verse), in reading order, but the one that translates the
+        first word itself (not just with its neighbour's English) first."""
+        found = {}
+        for chunk in self._batches(word_ids):
+            for row in self.db.execute(
+                    "SELECT p.id, p.book_id, p.chapter, p.verse, l.merged, l.word_id "
+                    "FROM bsb_links l JOIN bsb_words p ON p.id = l.bsb_id "
+                    f"WHERE l.word_id IN ({', '.join('?' * len(chunk))})", chunk):
+                key = (row[5], row[4], row[0])      # first word, its own English, reading order
+                if row[0] not in found or key < found[row[0]][0]:
+                    found[row[0]] = (key, row[:4])
+        ranked = sorted(found.values())
+        return [piece for _key, piece in ranked[:1]] + sorted(piece for _k, piece in ranked[1:])
 
     def search(self, text, field, book_id=None, chapter=None, include_non_na=False,
                limit=MAX_RESULTS, only=None):
@@ -237,9 +290,11 @@ class GreekView:
     the named styles "Greek.Treeview", "Greek.Treeview.Heading",
     "Muted.TLabel" and "Warning.TLabel" (run_gui sets them for its window).
 
-    Hook a host program can set:
+    Hooks a host program can set:
       on_row_menu(event, (book, chapter, verse))  right-click on a word row
                                                   (selected_word() has the word)
+      on_select(word_ids)    the selected rows changed: their words' ids
+                             (WordDB.words_by_id), [] when none is selected
 
     Optional highlights: a host calls enable_highlights(source) to color
     rows and add a "Highlight" filter. source must have:
@@ -260,6 +315,7 @@ class GreekView:
         self.tk, self.ttk = tk, ttk
         self.parent, self.db = parent, db
         self.on_row_menu = None
+        self.on_select = None
         self.highlights = None   # see enable_highlights()
         self.cb_highlight = None
         self._style(fonts)
@@ -371,6 +427,7 @@ class GreekView:
             var.trace_add("write", self.refresh_soon)
         tree.bind("<Double-1>", self.on_double_click)
         tree.bind("<Button-3>", self.on_right_click)
+        tree.bind("<<TreeviewSelect>>", self.on_selection)
 
     # ---- highlights (optional; see the class notes) ----------------------
 
@@ -425,7 +482,7 @@ class GreekView:
         row = self.row_data[sel[0]]
         return {"book": row[0], "chapter": row[2], "verse": row[3], "word": row[13],
                 "greek": row[4], "strongs": row[7], "lemma": row[9],
-                "grammar": row[10], "form": row[14]}
+                "grammar": row[10], "form": row[14], "id": row[WordDB.ID]}
 
     def _only(self):
         """The Highlight filter's words, as WordDB.search(only=...) wants them."""
@@ -580,13 +637,41 @@ class GreekView:
         table doesn't have that verse."""
         for item, ref in self.row_refs.items():
             if ref[2] == verse:
-                # Scroll so the verse starts at the top of the table, not
-                # at the very bottom where see() alone would leave it.
-                rows = len(self.tree.get_children())
-                self.tree.yview_moveto(self.tree.index(item) / max(1, rows))
+                self._scroll_to_top(item)
                 self.tree.selection_set(item)
                 return True
         return False
+
+    def _scroll_to_top(self, item, context=0):
+        """Scroll so the row (less `context` rows above it) is at the top of
+        the table, not at the very bottom where see() alone would leave it."""
+        rows = len(self.tree.get_children())
+        self.tree.yview_moveto(max(0, self.tree.index(item) - context) / max(1, rows))
+
+    def show_words(self, word_ids):
+        """Open the chapter of the first of these words and select every one
+        of them in it (ticking "Include words not in Nestle-Aland" if one
+        needs it). False if none of them is in the database."""
+        rows = self.db.words_by_id(word_ids)
+        if not rows:
+            return False
+        first = rows[0]
+        here = [row for row in rows if row[1:3] == first[1:3]]       # same book and chapter
+        if not all(row[12] for row in here):
+            self.v_non_na.set(True)
+        self.go(first[0], first[2])
+        wanted = {row[WordDB.ID] for row in here}
+        items = [item for item, row in self.row_data.items() if row[WordDB.ID] in wanted]
+        if items:
+            self._scroll_to_top(items[0], context=2)
+            self.tree.selection_set(items)
+            self.tree.focus(items[0])          # the arrow keys go on from here
+        return True
+
+    def on_selection(self, _event=None):
+        if self.on_select:
+            self.on_select([self.row_data[item][WordDB.ID] for item in self.tree.selection()
+                            if item in self.row_data])
 
     def step(self, delta):
         db = self.db

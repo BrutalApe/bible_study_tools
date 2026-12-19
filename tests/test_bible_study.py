@@ -233,7 +233,7 @@ class AppTests(TempFiles):
 
     def test_start_tabs(self):
         titles = [self.app.notebook.tab(t, "text") for t in self.app.notebook.tabs()]
-        self.assertEqual(titles, ["Notes", "Verse Referencer", "Greek Analysis"])
+        self.assertEqual(titles, ["Notes", "Verse Referencer", "Reader", "Greek Analysis"])
 
     def test_greek_tool_waits_for_database_then_rebuilds(self):
         tool = self.panel(GreekAnalysisPanel)
@@ -542,7 +542,7 @@ class HostedTests(TempFiles):
         area.pack(fill="both", expand=True)
         app = bible_study.hosted_gui(Host(area))
         self.assertIs(app.root, root)
-        self.assertEqual(len(app.notebook.tabs()), 3)
+        self.assertEqual(len(app.notebook.tabs()), 4)
         root.update()
         self.assertTrue(app.quit())
         self.assertFalse(area.winfo_exists())
