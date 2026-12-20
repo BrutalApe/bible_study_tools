@@ -58,9 +58,14 @@ def database_problem_box(tool, title, text):
 
 
 def hebrew_font(font):
-    """The font for Hebrew text: font, larger."""
+    """The font for Hebrew text: font, larger. A font sized in pixels (as
+    Android's are) has no point size (pointSizeF() is -1), so its pixel size
+    is scaled instead."""
     big = QFont(font)
-    big.setPointSizeF(font.pointSizeF() * HEBREW_SCALE)
+    if font.pointSizeF() > 0:
+        big.setPointSizeF(font.pointSizeF() * HEBREW_SCALE)
+    else:
+        big.setPixelSize(round(font.pixelSize() * HEBREW_SCALE))
     return big
 
 

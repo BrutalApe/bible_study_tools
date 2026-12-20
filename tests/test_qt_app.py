@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QFont, QFontInfo
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (QApplication, QDockWidget, QLabel, QMessageBox,
                                    QToolButton)
@@ -30,7 +31,7 @@ except ImportError:              # no PySide6: the tkinter version's tests still
 if QApplication is not None:
     import bible_study_qt                                            # noqa: E402
     from qt_app import themes as qt_themes                           # noqa: E402
-    from qt_app.tools.greek import GreekPanel                         # noqa: E402
+    from qt_app.tools.greek import GreekPanel, hebrew_font            # noqa: E402
     from qt_app.widgets import shown_columns                         # noqa: E402
 
 from bible_core import highlights as core_hl                          # noqa: E402
@@ -462,7 +463,13 @@ class QtTests(unittest.TestCase):
         item = reader.details.item(0, 1)
         self.assertEqual(item.text(), "בְּרֵאשִׁית")          # its vowels, but not its accent
         self.assertTrue(item.textAlignment() & Qt.AlignRight)     # Hebrew: to the right
-        self.assertGreater(item.font().pointSizeF(), reader.details.font().pointSizeF())
+        # Larger, compared as drawn: Android's fonts have pixel sizes, no point size
+        self.assertGreater(QFontInfo(item.font()).pixelSize(),
+                           QFontInfo(reader.details.font()).pixelSize())
+        android_font = QFont(reader.details.font())
+        android_font.setPixelSize(40)
+        self.assertEqual(android_font.pointSizeF(), -1)
+        self.assertEqual(hebrew_font(android_font).pixelSize(), 52)
         self.assertEqual(reader.details.item(0, 4).text(), "H7225")
         # Into the Word Analysis tool, which speaks of Hebrew here
         reader.open_in_greek()
