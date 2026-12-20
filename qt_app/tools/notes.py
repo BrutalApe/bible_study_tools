@@ -5,16 +5,14 @@ actions from the other tools; other tools send references here with their
 own right-click "Add to notes".
 """
 
-import os
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QSplitter, QVBoxLayout, QWidget
 
 from bible_core.references import KIND
 from qt_app.app import ToolWidget
+from qt_app.files import display_name, has_extension, is_content, read_text, write_text
 from qt_app.references import ReferenceList, ReferenceText
 from qt_app.widgets import ask_yes_no_cancel, button_row, label, show_error
-from toolkit.files import read_text, write_text
 
 FILETYPES = "Text files (*.txt);;All files (*)"
 
@@ -81,10 +79,11 @@ class NotesPanel(ToolWidget):
         return self.text.toPlainText() != self.saved_text
 
     def update_title(self):
-        name = os.path.basename(self.path) if self.path else "Notes"
+        name = display_name(self.path) if self.path else "Notes"
         star = " *" if self.is_modified() else ""
         self.app.set_panel_title(self, f"{name}{star}")
-        self.file_label.setText(self.path or "Not saved yet")
+        self.file_label.setText(display_name(self.path) if is_content(self.path)
+                                else self.path or "Not saved yet")
 
     def ok_to_discard(self):
         """If there are unsaved changes, offer to save them first. False if
@@ -122,7 +121,7 @@ class NotesPanel(ToolWidget):
         self.refs.refresh()
         note = ("" if encoding == "utf-8"
                 else " (an older Windows file; Save keeps every character, as UTF-8)")
-        self.status.setText(f"Opened {os.path.basename(path)}{note}")
+        self.status.setText(f"Opened {display_name(path)}{note}")
 
     def save(self):
         """Save to the current file (asks for a name the first time). True if saved."""
@@ -134,7 +133,7 @@ class NotesPanel(ToolWidget):
         path, _filter = QFileDialog.getSaveFileName(self, "Save notes", "", FILETYPES)
         if not path:
             return False
-        if not os.path.splitext(path)[1]:
+        if not has_extension(path):
             path += ".txt"
         return self._write(path)
 
@@ -147,7 +146,7 @@ class NotesPanel(ToolWidget):
             return False
         self.path, self.saved_text = path, content
         self.update_title()
-        self.status.setText(f"Saved {os.path.basename(path)}")
+        self.status.setText(f"Saved {display_name(path)}")
         return True
 
     # ---- tool life cycle -------------------------------------------------

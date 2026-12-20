@@ -592,6 +592,76 @@ class QtTests(unittest.TestCase):
             self.assertEqual(f.read(), "keep me")
         self.assertFalse(notes.is_modified())
 
+    def test_android_content_addresses_are_saved_and_opened_through_qfile(self):
+        """Android's picker gives content:// addresses, not paths: they must
+        go through QFile, written in place, with no ".txt" added."""
+        from PySide6.QtCore import QByteArray
+        from PySide6.QtWidgets import QFileDialog
+        from qt_app import files as qt_files
+        documents = {}
+
+        class FakeQFile:                    # stands in for Android's document provider
+            def __init__(self, path):
+                self.path, self.data = path, b""
+
+            def open(self, mode):
+                self.writing = bool(mode & qt_files.QIODevice.OpenModeFlag.WriteOnly)
+                return self.writing or self.path in documents
+
+            def write(self, data):
+                self.data += bytes(data)
+                return len(data)
+
+            def flush(self):
+                return True
+
+            def readAll(self):
+                return QByteArray(documents[self.path])
+
+            def close(self):
+                if self.writing:
+                    documents[self.path] = self.data
+
+            def errorString(self):
+                return "no such document"
+
+        uri = "content://com.android.providers.downloads.documents/document/1"
+        app = self.start()
+        notes = app.panels[bible_study_qt.NotesPanel]
+        notes.text.setPlainText("Psalm 23 – the shepherd")
+        with mock.patch.object(qt_files, "QFile", FakeQFile), \
+                mock.patch.object(QFileDialog, "getSaveFileName", return_value=(uri, "")), \
+                mock.patch("toolkit.files.tempfile.mkstemp") as temp:
+            self.assertTrue(notes.save_as())
+            self.assertFalse(temp.called)               # no temporary file "beside" it
+        self.assertEqual(notes.path, uri)               # no ".txt" added to the address
+        self.assertEqual(documents, {uri: "Psalm 23 – the shepherd".encode("utf-8")})
+        self.assertFalse(notes.is_modified())
+        self.assertNotIn("content:", notes.file_label.text())
+
+        notes.text.setPlainText("")
+        notes.saved_text = ""
+        with mock.patch.object(qt_files, "QFile", FakeQFile), \
+                mock.patch.object(QFileDialog, "getOpenFileName", return_value=(uri, "")):
+            notes.open()
+        self.assertEqual(notes.text.toPlainText(), "Psalm 23 – the shepherd")
+
+        panel = app.show_tool(bible_study_qt.VerseReferencerPanel)
+        panel.output.setPlainText("John 3:16 For God so loved the world")
+        with mock.patch.object(qt_files, "QFile", FakeQFile), \
+                mock.patch.object(QFileDialog, "getSaveFileName",
+                                  return_value=(uri + "0", "")):
+            panel.save_result()
+        self.assertEqual(documents[uri + "0"], b"John 3:16 For God so loved the world")
+        self.assertTrue(panel.status.text().startswith("Saved"))
+        # A provider that refuses the document: an error, not a crash
+        with mock.patch.object(qt_files, "QFile", FakeQFile), \
+                mock.patch.object(QFileDialog, "getOpenFileName",
+                                  return_value=("content://gone/9", "")), \
+                mock.patch.object(QMessageBox, "warning") as warning:
+            panel.pick_file()
+        self.assertTrue(warning.called)
+
     def test_verse_referencer_adds_asv_verses(self):
         app = self.start()
         panel = app.show_tool(bible_study_qt.VerseReferencerPanel)

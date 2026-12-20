@@ -5,8 +5,6 @@ with every verse written out. Right-click a reference for actions from the
 other tools. The work is bible_core/verses.py's.
 """
 
-import os
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
@@ -14,9 +12,9 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGroupBox, QHBoxLayout, Q
 from bible_core import verses
 from first_run.checks import KEY_MESSAGE
 from qt_app.app import ToolWidget
+from qt_app.files import display_name, has_extension, read_text, write_text
 from qt_app.references import ReferenceList, ReferenceText
 from qt_app.widgets import button_row, label, run_in_background, show_error
-from toolkit.files import read_text, write_text
 from verse_referencer import bible_refs
 
 RUN = "Add verses  (Ctrl+Enter)"
@@ -109,7 +107,7 @@ class VerseReferencerPanel(ToolWidget):
             return
         self.path.setText(path)
         self.input.setPlainText(text)
-        self.status.setText(f"Loaded {os.path.basename(path)}")
+        self.status.setText(f"Loaded {display_name(path)}")
 
     def translation_changed(self, value):
         self.app.settings[verses.SETTING] = value
@@ -161,18 +159,18 @@ class VerseReferencerPanel(ToolWidget):
             self.status.setText("Nothing to save yet: press Add verses first.")
             return
         path, _filter = QFileDialog.getSaveFileName(
-            self, "Save the result", verses.result_name(self.path.text()),
+            self, "Save the result", verses.result_name(display_name(self.path.text())),
             "Text files (*.txt)")
         if not path:
             return
-        if not os.path.splitext(path)[1]:
+        if not has_extension(path):
             path += ".txt"
         try:
             write_text(path, result)
         except OSError as e:
             show_error(self, f"Couldn't save the file:\n{e}")
             return
-        self.status.setText(f"Saved {path}")
+        self.status.setText(f"Saved {display_name(path)}")
 
     def clear(self):
         self.input.setPlainText("")
