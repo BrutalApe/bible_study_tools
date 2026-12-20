@@ -368,7 +368,7 @@ def _whole(item):
     """ "Whole OT" or "Whole NT": where a highlight that isn't tied to a verse
     applies (a Hebrew word's are in the Old Testament)."""
     if item["kind"] == "form":
-        hebrew = any("\u0590" <= c <= "\u05ff" for c in item.get("form", ""))
+        hebrew = is_hebrew(item.get("form", ""))
     else:
         hebrew = strongs_label(item.get("strongs", "")).startswith("H")
     return "Whole OT" if hebrew else "Whole NT"
@@ -390,11 +390,16 @@ def place_label(item):
     return where
 
 
+def is_hebrew(text):
+    """True if text has Hebrew letters in it."""
+    return any("\u0590" <= c <= "\u05ff" for c in text)
+
+
 def word_heading(items):
     """The heading of the Highlights table's word column, for the items
     listed: "Greek", "Hebrew", or "Hebrew / Greek" when both are there
     ("Greek" when no word is listed, as before the Old Testament)."""
-    languages = {"Hebrew" if any("\u0590" <= c <= "\u05ff" for c in item["text"]) else "Greek"
+    languages = {"Hebrew" if is_hebrew(item["text"]) else "Greek"
                  for item in items if item.get("text")}
     if languages == {"Hebrew"}:
         return "Hebrew"

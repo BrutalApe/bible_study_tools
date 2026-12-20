@@ -4,6 +4,7 @@ filtered by color, plus a name for each color. Highlighting itself happens
 on right-click menus elsewhere ("Highlight verse", "Highlight this word").
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QGridLayout, QGroupBox, QLabel, QLineEdit,
                                QVBoxLayout)
 
@@ -12,6 +13,7 @@ from bible_core.references import KIND, make_reference, reference_menu_items
 from bible_core.words import STRONGS_KIND
 from qt_app import highlights as hl
 from qt_app.app import ToolWidget
+from qt_app.tools.greek import hebrew_font
 from qt_app.widgets import (button_row, label, make_table, phone_columns, popup_menu, set_rows,
                             show_columns, shown_columns)
 
@@ -91,6 +93,13 @@ class HighlightsPanel(ToolWidget):
         set_rows(self.table, [core.row_values(s, item) for item in self.rows],
                  backgrounds=[hl.color_value(item["color"]) for item in self.rows])
         self.table.setHorizontalHeaderLabels(self.headings())
+        big = hebrew_font(self.table.font())   # Hebrew: larger and to the right, as elsewhere
+        for r, item in enumerate(self.rows):
+            if core.is_hebrew(item.get("text", "")):
+                cell = self.table.item(r, 3)
+                cell.setFont(big)
+                cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.table.resizeRowToContents(r)
         if self.app.narrow:                 # the others as wide as they need; Reference the rest
             for c in (0, 2, 3):
                 self.table.resizeColumnToContents(c)

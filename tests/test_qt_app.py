@@ -580,6 +580,11 @@ class QtTests(unittest.TestCase):
                   chapter=1, verse=1, word=1, strongs="H7225", text="בְּרֵאשִׁית")
         panel.refresh()
         self.assertEqual(heading(), "Hebrew")
+        word = panel.table.item(1, 3)                   # the Hebrew word: larger, to the right
+        self.assertEqual(word.text(), "בְּרֵאשִׁית")
+        self.assertGreater(QFontInfo(word.font()).pixelSize(),
+                           QFontInfo(panel.table.font()).pixelSize())
+        self.assertTrue(word.textAlignment() & Qt.AlignRight)
         store.set(core_hl.strongs_key("G26"), 3, kind="strongs", strongs="G26", text="ἀγάπη")
         panel.refresh()
         self.assertEqual(heading(), "Hebrew / Greek")
