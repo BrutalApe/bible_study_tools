@@ -28,9 +28,10 @@ from first_run import checks
 from first_run.checks import DATABASE_MESSAGE
 from qt_app import themes
 from qt_app.app import ToolWidget
-from qt_app.tools.greek import GreekPanel, database_problem_box
-from qt_app.widgets import (add_rows, button_row, fit_columns, label, make_table,
-                            popup_menu, set_rows, step_texts, touch_screen)
+from qt_app.tools.greek import PHONE_COLUMNS, GreekPanel, database_problem_box
+from qt_app.widgets import (add_rows, button_row, fit_columns, label, make_table, phone_columns,
+                            popup_menu, set_rows, show_columns, shown_columns, step_texts,
+                            touch_screen)
 
 
 def mix(color_a, color_b, part_a):
@@ -193,6 +194,10 @@ class ReaderPanel(ToolWidget):
         lay.addLayout(top)
         self.details = make_table(core.detail_headings(), rows_shown=4)
         self.details.setMaximumHeight(self.details.minimumHeight())
+        if self.app.narrow:                 # the Greek tool's phone columns
+            keys = [key for key, _t, _l in core.DETAILS]
+            phone_columns(self.details, [keys.index(k) for k in PHONE_COLUMNS],
+                          keys.index("english"), core.detail_headings())
         lay.addWidget(self.details)
         self.box.addWidget(details)
 
@@ -482,7 +487,9 @@ class ReaderPanel(ToolWidget):
         metrics = self.details.fontMetrics()
         samples = []
         for i, (key, title, long) in enumerate(core.DETAILS):
-            texts = [core.HEADINGS.get(key, title) + "   ", long] + [v[i] for v in shown]
+            texts = [core.HEADINGS.get(key, title) + "   "] + [v[i] for v in shown]
+            if not self.app.narrow:         # a phone fits what's shown, to keep its width
+                texts.append(long)
             samples.append(max(texts, key=metrics.horizontalAdvance))
         fit_columns(self.details, samples)
 
@@ -536,11 +543,14 @@ class ReaderPanel(ToolWidget):
             return {}
         return {"book": self.chapter.book, "chapter": self.chapter.number,
                 "chosen": self.chosen, "marked": list(self.marked),
-                "top": self.text.verticalScrollBar().value()}
+                "top": self.text.verticalScrollBar().value(),
+                "columns": shown_columns(self.details)}
 
     def load_state(self, state):
         if self.text is None or not state or state.get("book") not in self.db.book_by_name:
             return
+        if self.app.narrow and state.get("columns"):
+            show_columns(self.details, state["columns"])
         self.show_chapter(state["book"], int(state["chapter"]))
         self._mark([p for p in state.get("marked", []) if p in self.chapter.pieces])
         if state.get("chosen") in self.chapter.pieces:

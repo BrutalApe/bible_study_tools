@@ -22,7 +22,11 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import highlights as hl
 from qt_app import themes
 from qt_app.app import ToolWidget
-from qt_app.widgets import add_rows, button_row, label, popup_menu, show_info, step_texts
+from qt_app.widgets import (add_rows, button_row, label, phone_columns, popup_menu, show_columns,
+                            show_info, shown_columns, step_texts)
+
+# The columns a phone shows at first (press and hold a heading for the others)
+PHONE_COLUMNS = ["ref", "greek", "english", "strongs"]
 
 
 def database_problem_box(tool, title, text):
@@ -252,6 +256,10 @@ class GreekPanel(ToolWidget):
         font.setPointSize(11)
         table.setFont(font)
         table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height() + 8)
+        if narrow:                          # fit the phone's width
+            keys = [key for key, _h, _l in core.COLUMNS]
+            phone_columns(table, [keys.index(k) for k in PHONE_COLUMNS], keys.index("english"),
+                          [heading for _k, heading, _l in core.COLUMNS])
         self.box.addWidget(table, 1)
 
         self.status = label(wrap=narrow)
@@ -354,7 +362,9 @@ class GreekPanel(ToolWidget):
         for c, ((key, heading, long), values) in enumerate(zip(core.COLUMNS, columns)):
             if key == "ref" and self.model.show_book:
                 long = core.REF_WITH_BOOK
-            texts = [long] + heapq.nlargest(10, (str(v) for v in values), key=len)
+            texts = heapq.nlargest(10, (str(v) for v in values), key=len)
+            if not self.app.narrow:         # a phone fits what's shown, to keep its width
+                texts.append(long)
             width = max([head.horizontalAdvance(heading) + 20]
                         + [metrics.horizontalAdvance(t) for t in texts]) + 16
             self.table.setColumnWidth(c, width)
@@ -473,11 +483,13 @@ class GreekPanel(ToolWidget):
         return {"book": self.book.currentText(), "chapter": self.chapter.currentText(),
                 "search": self.search.text(), "field": self.field.currentText(),
                 "whole": self.whole.isChecked(), "non_na": self.non_na.isChecked(),
-                "highlight": self.highlight_filter()}
+                "highlight": self.highlight_filter(), "columns": shown_columns(self.table)}
 
     def load_state(self, state):
         if self.table is None or not state or state.get("book") not in self.db.book_by_name:
             return
+        if self.app.narrow and state.get("columns"):
+            show_columns(self.table, state["columns"])
         self.go(state["book"], int(state["chapter"]))
         self.non_na.setChecked(state["non_na"])
         self.field.setCurrentText(state["field"])

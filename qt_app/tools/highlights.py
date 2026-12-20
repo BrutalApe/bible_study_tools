@@ -12,7 +12,11 @@ from bible_core.references import KIND, make_reference, reference_menu_items
 from bible_core.words import STRONGS_KIND
 from qt_app import highlights as hl
 from qt_app.app import ToolWidget
-from qt_app.widgets import button_row, label, make_table, popup_menu, set_rows
+from qt_app.widgets import (button_row, label, make_table, phone_columns, popup_menu, set_rows,
+                            show_columns, shown_columns)
+
+HEADINGS = ["Color", "Reference", "Highlighted", "Greek"]
+PHONE_COLUMNS = [0, 1, 3]       # "Highlighted" (verse or word) is in the reference too
 
 
 class HighlightsPanel(ToolWidget):
@@ -60,9 +64,12 @@ class HighlightsPanel(ToolWidget):
         self.box.addWidget(box)
 
         self.box.addWidget(label("Highlighted", heading=True))
-        self.table = make_table(["Color", "Reference", "Highlighted", "Greek"], rows_shown=8)
-        for c, width in enumerate((170, 170, 160)):
-            self.table.setColumnWidth(c, width)
+        self.table = make_table(HEADINGS, rows_shown=8)
+        if self.app.narrow:                 # fit the phone's width
+            phone_columns(self.table, PHONE_COLUMNS, 1, HEADINGS)
+        else:
+            for c, width in enumerate((170, 170, 160)):
+                self.table.setColumnWidth(c, width)
         self.table.customContextMenuRequested.connect(self.show_menu)
         self.box.addWidget(self.table, 1)
         self.status = label(f"{self.app.menu_gesture} a row for actions.",
@@ -83,6 +90,9 @@ class HighlightsPanel(ToolWidget):
         self.rows = sorted(s.with_color(wanted), key=core.sort_key)
         set_rows(self.table, [core.row_values(s, item) for item in self.rows],
                  backgrounds=[hl.color_value(item["color"]) for item in self.rows])
+        if self.app.narrow:                 # the others as wide as they need; Reference the rest
+            for c in (0, 2, 3):
+                self.table.resizeColumnToContents(c)
         self.status.setText(f"{len(self.rows)} of {len(s.items)} highlights listed. "
                             f"{self.app.menu_gesture} a row for actions.")
 
@@ -132,9 +142,12 @@ class HighlightsPanel(ToolWidget):
         self._popup = popup_menu(self.table.viewport(), point, items)
 
     def save_state(self):
-        return {"show": [check.isChecked() for check in self.checks]}
+        return {"show": [check.isChecked() for check in self.checks],
+                "columns": shown_columns(self.table)}
 
     def load_state(self, state):
+        if self.app.narrow and state.get("columns"):
+            show_columns(self.table, state["columns"])
         for check, on in zip(self.checks, state.get("show", [])):
             check.setChecked(on)
         self.refresh()

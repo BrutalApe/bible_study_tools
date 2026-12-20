@@ -202,6 +202,43 @@ def fit_columns(table, samples, pad=24):
         table.setColumnWidth(c, width)
 
 
+def phone_columns(table, shown, stretch, headings):
+    """On a phone: show only the columns in shown (indexes), with the stretch
+    column taking whatever width is left, so the table fits the screen without
+    scrolling sideways. Press and hold a heading to turn the others on or off
+    (they may then need the sideways scroll). headings: every column's name."""
+    header = table.horizontalHeader()
+    header.setStretchLastSection(False)
+    header.setSectionResizeMode(stretch, QHeaderView.Stretch)
+    show_columns(table, shown)
+
+    def toggle(c):
+        on = header.isSectionHidden(c)
+        if not on and len(shown_columns(table)) == 1:
+            return                          # keep at least one
+        table.setColumnHidden(c, not on)
+
+    def menu(pos):
+        items = [("Columns", None), None]
+        for c, heading in enumerate(headings):
+            items.append((heading, lambda c=c: toggle(c),
+                          {"checked": not header.isSectionHidden(c)}))
+        table._columns_menu = popup_menu(header, pos, items)
+
+    header.setContextMenuPolicy(Qt.CustomContextMenu)
+    header.customContextMenuRequested.connect(menu)
+
+
+def shown_columns(table):
+    header = table.horizontalHeader()
+    return [c for c in range(header.count()) if not header.isSectionHidden(c)]
+
+
+def show_columns(table, shown):
+    for c in range(table.horizontalHeader().count()):
+        table.setColumnHidden(c, c not in shown)
+
+
 # ---- dialogs ----------------------------------------------------------------------
 
 def show_error(parent, text, title="Problem"):

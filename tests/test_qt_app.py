@@ -30,6 +30,7 @@ if QApplication is not None:
     import bible_study_qt                                            # noqa: E402
     from qt_app import themes as qt_themes                           # noqa: E402
     from qt_app.tools.greek import GreekPanel                         # noqa: E402
+    from qt_app.widgets import shown_columns                         # noqa: E402
 
 from bible_core import highlights as core_hl                          # noqa: E402
 from bible_core.references import KIND, make_reference                # noqa: E402
@@ -223,6 +224,43 @@ class QtTests(unittest.TestCase):
             panel = app.show_tool(tool)
             with self.subTest(tool=tool.__name__):
                 self.assertLessEqual(panel.minimumSizeHint().width(), 400)
+
+    def test_on_a_phone_the_tables_fit_without_scrolling_sideways(self):
+        app = self.start(tabs_only=True)
+        app.resize(411, 860)
+        ref = make_reference("Matthew", 1, 2)
+        highlight = dict(app.actions_for(KIND, ref))["Highlight verse"]
+        dict((label, f) for label, f, *_rest in highlight)["Yellow"]()
+        greek = app.show_tool(GreekPanel)
+        reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.choose(2)
+        highlights = app.show_tool(bible_study_qt.HighlightsPanel)
+        tables = {"Greek": (greek, greek.table), "Reader": (reader, reader.details),
+                  "Highlights": (highlights, highlights.table)}
+        for name, (panel, table) in tables.items():
+            with self.subTest(table=name):
+                app.show_tool(type(panel))
+                pump(0.1)
+                self.assertTrue(table.model().rowCount() > 0)
+                self.assertEqual(table.horizontalScrollBar().maximum(), 0)
+                shown = [table.horizontalHeader().model().headerData(c, Qt.Horizontal)
+                         for c in shown_columns(table)]
+                self.assertIn("Greek", shown)
+        self.assertEqual(shown_columns(greek.table), [0, 1, 3, 4])   # Ref Greek English Strong's
+        # Press and hold a heading: the other columns, to turn on
+        app.show_tool(GreekPanel)
+        pump(0.1)
+        header = greek.table.horizontalHeader()
+        header.customContextMenuRequested.emit(QPoint(10, 5))
+        self.assertTrue(pump(1, until=lambda: QApplication.activePopupWidget() is not None))
+        menu = QApplication.activePopupWidget()
+        translit = dict((a.text(), a) for a in menu.actions())["Translit"]
+        self.assertFalse(translit.isChecked())
+        translit.trigger()
+        menu.close()
+        self.assertIn(2, shown_columns(greek.table))
+        # Kept for next time
+        self.assertIn(2, greek.save_state()["columns"])
 
     def test_on_a_phone_press_and_hold_opens_the_menu(self):
         app = self.start(tabs_only=True)
