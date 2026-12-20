@@ -141,6 +141,7 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.menu_items = list(menu_items)
         self.tabs_only = tabs_only
+        self.narrow = tabs_only     # tools lay out their controls for a phone
         self.panels = {}            # tool class -> its open ToolWidget
         self.docks = {}             # tool class -> its _ToolDock (dock mode)
         self._actions = {}          # kind -> [action dicts]

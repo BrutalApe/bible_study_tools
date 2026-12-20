@@ -54,13 +54,15 @@ class VerseReferencerPanel(ToolWidget):
         self.listen(KEY_MESSAGE, self.key_changed)
         self.box.addWidget(top)
 
-        row, self.buttons = button_row([(RUN, self.add_verses),
+        # A phone has no Ctrl key, and no room for the hint
+        self.run_text = "Add verses" if self.app.narrow else RUN
+        row, self.buttons = button_row([(self.run_text, self.add_verses),
                                         ("Save result...", self.save_result),
                                         ("Clear", self.clear)])
         self.box.addWidget(row)
 
         rows = QSplitter(Qt.Vertical)
-        upper = QSplitter()
+        upper = QSplitter(Qt.Vertical if self.app.narrow else Qt.Horizontal)   # stacked on a phone
         left, right = QWidget(), QWidget()
         lay = QVBoxLayout(left)
         lay.setContentsMargins(0, 0, 4, 0)
@@ -86,7 +88,7 @@ class VerseReferencerPanel(ToolWidget):
         rows.addWidget(lower)
         self.box.addWidget(rows, 1)
 
-        self.status = label("Paste text or open a file.", wrap=False)
+        self.status = label("Paste text or open a file.", wrap=self.app.narrow)
         self.box.addWidget(self.status)
         self.add_shortcut("Ctrl+Return", self.add_verses)
         self.add_shortcut("Ctrl+Enter", self.add_verses)
@@ -133,7 +135,7 @@ class VerseReferencerPanel(ToolWidget):
         if self.running:
             return
         translation = self.translation.currentText()
-        run = self.buttons[RUN]
+        run = self.buttons[self.run_text]
         run.setEnabled(False)
         self.running = True
         self.status.setText(f"Adding {translation} verses...")

@@ -33,7 +33,8 @@ class HighlightsPanel(ToolWidget):
         grid = QGridLayout()
         s = hl.store(self.app)
         self.checks, self.names, self.swatches = [], [], []
-        half = (len(core.COLORS) + 1) // 2
+        # Two columns of colors, or one on a phone
+        half = len(core.COLORS) if self.app.narrow else (len(core.COLORS) + 1) // 2
         for c, (color_name, _light, _dark) in enumerate(core.COLORS):
             row, col = c % half, (c // half) * 3
             swatch = QLabel()
@@ -44,7 +45,8 @@ class HighlightsPanel(ToolWidget):
             check.toggled.connect(lambda _on: self.refresh())
             grid.addWidget(check, row, col + 1)
             name = QLineEdit(s.names[c])
-            name.setMinimumWidth(180)
+            if not self.app.narrow:
+                name.setMinimumWidth(180)
             name.editingFinished.connect(lambda c=c: self.save_name(c))
             grid.addWidget(name, row, col + 2)
             self.swatches.append(swatch)
@@ -63,7 +65,7 @@ class HighlightsPanel(ToolWidget):
             self.table.setColumnWidth(c, width)
         self.table.customContextMenuRequested.connect(self.show_menu)
         self.box.addWidget(self.table, 1)
-        self.status = label("Right-click a row for actions.", wrap=False)
+        self.status = label("Right-click a row for actions.", wrap=self.app.narrow)
         self.box.addWidget(self.status)
         self.rows = []
         self.listen(hl.MESSAGE, self.refresh)

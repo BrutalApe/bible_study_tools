@@ -215,6 +215,13 @@ class QtTests(unittest.TestCase):
         dict((a.text(), a) for a in tools.actions())["Highlights"].trigger()
         self.assertIs(app.tabs.currentWidget(), app.panels[bible_study_qt.HighlightsPanel])
 
+    def test_on_a_phone_every_tool_fits_the_width(self):
+        app = self.start(tabs_only=True)
+        for tool in bible_study_qt.TOOLS:
+            panel = app.show_tool(tool)
+            with self.subTest(tool=tool.__name__):
+                self.assertLessEqual(panel.minimumSizeHint().width(), 400)
+
     def test_the_key_text_suits_the_system(self):
         for windows, android, says, saves in (
                 (True, False, "PowerShell", True),

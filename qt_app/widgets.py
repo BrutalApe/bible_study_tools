@@ -86,6 +86,26 @@ def set_style(widget, **flags):
     widget.style().polish(widget)
 
 
+def hbox(*items):
+    """A row: each item a widget, a number (a gap of that many pixels) or
+    None (a stretch that takes the spare room)."""
+    row = QHBoxLayout()
+    for item in items:
+        if item is None:
+            row.addStretch(1)
+        elif isinstance(item, int):
+            row.addSpacing(item)
+        else:
+            row.addWidget(item)
+    return row
+
+
+def add_rows(layout, narrow, wide, narrow_rows):
+    """Controls as one row (wide), or as several shorter rows on a phone."""
+    for items in (narrow_rows if narrow else [wide]):
+        layout.addLayout(hbox(*items))
+
+
 def button_row(buttons, stretch=True):
     """A row of buttons: [(text, function)]. Returns (the row, {text: button})."""
     row = QWidget()

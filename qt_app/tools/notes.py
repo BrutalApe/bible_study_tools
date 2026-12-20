@@ -7,6 +7,7 @@ own right-click "Add to notes".
 
 import os
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QSplitter, QVBoxLayout, QWidget
 
 from bible_core.references import KIND
@@ -37,14 +38,16 @@ class NotesPanel(ToolWidget):
         self.path = ""            # file the notes were opened from / saved to
         self.saved_text = ""      # what's in that file, to spot unsaved changes
 
+        # A phone has no Ctrl key, and no room for the hint
         row, _buttons = button_row([("New", self.new), ("Open...", self.open),
-                                    ("Save  (Ctrl+S)", self.save),
+                                    ("Save" if self.app.narrow else "Save  (Ctrl+S)", self.save),
                                     ("Save as...", self.save_as)])
         self.box.addWidget(row)
         self.file_label = label("Not saved yet", muted=True)
         self.box.addWidget(self.file_label)
 
-        split = QSplitter()
+        # Side by side, or the list under the notes on a phone
+        split = QSplitter(Qt.Vertical if self.app.narrow else Qt.Horizontal)
         left, right = QWidget(), QWidget()
         lay = QVBoxLayout(left)
         lay.setContentsMargins(0, 0, 4, 0)
@@ -62,7 +65,7 @@ class NotesPanel(ToolWidget):
         split.setStretchFactor(1, 1)
         self.box.addWidget(split, 1)
 
-        self.status = label("New notes.", wrap=False)
+        self.status = label("New notes.", wrap=self.app.narrow)
         self.box.addWidget(self.status)
         self.add_shortcut("Ctrl+S", self.save)
 

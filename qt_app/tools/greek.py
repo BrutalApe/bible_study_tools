@@ -22,7 +22,7 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import highlights as hl
 from qt_app import themes
 from qt_app.app import ToolWidget
-from qt_app.widgets import button_row, label, popup_menu, show_info
+from qt_app.widgets import add_rows, button_row, label, popup_menu, show_info
 
 
 def database_problem_box(tool, title, text):
@@ -196,52 +196,46 @@ class GreekPanel(ToolWidget):
         self.refresh_soon.timeout.connect(self.refresh)
         self._building = True
 
-        nav = QHBoxLayout()
-        nav.addWidget(QLabel("Book:"))
+        narrow = self.app.narrow
+        book_label, chapter_label = QLabel("Book:"), QLabel("Chapter:")
         self.book = QComboBox()
         self.book.addItems([name for _id, name, _n in db.books])
-        nav.addWidget(self.book)
-        nav.addWidget(QLabel("Chapter:"))
         self.chapter = QComboBox()
-        nav.addWidget(self.chapter)
         self.prev = QPushButton("◀ Prev")
         self.next = QPushButton("Next ▶")
-        nav.addWidget(self.prev)
-        nav.addWidget(self.next)
-        self.non_na = QCheckBox(core.INCLUDE_NON_NA)
-        nav.addSpacing(16)
-        nav.addWidget(self.non_na)
-        nav.addStretch(1)
+        # (A check box's text doesn't wrap: on a phone, without the brackets)
+        self.non_na = QCheckBox(core.INCLUDE_NON_NA.split(" (")[0] if narrow
+                                else core.INCLUDE_NON_NA)
         about = QPushButton("About")
         about.clicked.connect(lambda: show_info(self, core.about_text(db.meta),
                                                 f"About {core.APP_NAME}"))
-        nav.addWidget(about)
-        self.box.addLayout(nav)
+        add_rows(self.box, narrow,
+                 [book_label, self.book, chapter_label, self.chapter, self.prev, self.next,
+                  16, self.non_na, None, about],
+                 [[book_label, self.book, chapter_label, self.chapter, None],
+                  [self.prev, self.next, None, about],
+                  [self.non_na, None]])
 
-        bar = QHBoxLayout()
-        bar.addWidget(QLabel("Search:"))
+        search_label, in_label, hl_label = QLabel("Search:"), QLabel("in"), QLabel("Highlight:")
         self.search = QLineEdit()
-        self.search.setMinimumWidth(200)
-        bar.addWidget(self.search)
-        bar.addWidget(QLabel("in"))
+        if not narrow:
+            self.search.setMinimumWidth(200)
         self.field = QComboBox()
         self.field.addItems(core.SEARCH_FIELDS)
-        bar.addWidget(self.field)
         self.in_chapter = QRadioButton("This chapter")
         self.in_chapter.setChecked(True)
         self.whole = QRadioButton(core.WHOLE_NT)
-        bar.addWidget(self.in_chapter)
-        bar.addWidget(self.whole)
         clear = QPushButton("Clear")
         clear.clicked.connect(lambda: self.search.setText(""))
-        bar.addWidget(clear)
-        bar.addSpacing(16)
-        bar.addWidget(QLabel("Highlight:"))
         self.highlight = QComboBox()
         self.highlight.addItems(core_hl.filter_choices(hl.store(self.app)))
-        bar.addWidget(self.highlight)
-        bar.addStretch(1)
-        self.box.addLayout(bar)
+        add_rows(self.box, narrow,
+                 [search_label, self.search, in_label, self.field, self.in_chapter,
+                  self.whole, clear, 16, hl_label, self.highlight, None],
+                 [[search_label, self.search, clear],
+                  [in_label, self.field, None],
+                  [hl_label, self.highlight, None],
+                  [self.in_chapter, self.whole, None]])
 
         self.model = WordModel(self)
         table = self.table = QTableView()
@@ -259,13 +253,19 @@ class GreekPanel(ToolWidget):
         table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height() + 8)
         self.box.addWidget(table, 1)
 
-        status = QHBoxLayout()
-        self.status = label(wrap=False)
-        status.addWidget(self.status, 1)
-        status.addWidget(label(core.NOT_NA_NOTE, wrap=False, warning=True))
-        status.addSpacing(12)
-        status.addWidget(label(core.CREDIT, wrap=False, muted=True))
-        self.box.addLayout(status)
+        self.status = label(wrap=narrow)
+        note = label(core.NOT_NA_NOTE, wrap=narrow, warning=True)
+        credit = label(core.CREDIT, wrap=narrow, muted=True)
+        if narrow:                          # a line each, wrapped
+            for widget in (self.status, note, credit):
+                self.box.addWidget(widget)
+        else:
+            status = QHBoxLayout()
+            status.addWidget(self.status, 1)
+            status.addWidget(note)
+            status.addSpacing(12)
+            status.addWidget(credit)
+            self.box.addLayout(status)
 
         self.book.currentTextChanged.connect(lambda _t: (self.set_chapters(), self.refresh()))
         self.chapter.currentTextChanged.connect(lambda _t: self._building or self.refresh())

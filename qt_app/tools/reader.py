@@ -29,7 +29,7 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import themes
 from qt_app.app import ToolWidget
 from qt_app.tools.greek import GreekPanel, database_problem_box
-from qt_app.widgets import (button_row, fit_columns, label, make_table, popup_menu,
+from qt_app.widgets import (add_rows, button_row, fit_columns, label, make_table, popup_menu,
                             set_rows)
 
 
@@ -156,21 +156,19 @@ class ReaderPanel(ToolWidget):
         self.detail_ids = []
         self._building = True
 
-        nav = QHBoxLayout()
-        nav.addWidget(QLabel("Book:"))
+        book_label, chapter_label = QLabel("Book:"), QLabel("Chapter:")
         self.book = QComboBox()
         self.book.addItems([name for _id, name, _n in db.books])
-        nav.addWidget(self.book)
-        nav.addWidget(QLabel("Chapter:"))
         self.chapter_box = QComboBox()
-        nav.addWidget(self.chapter_box)
         self.prev = QPushButton("◀ Prev")
         self.next = QPushButton("Next ▶")
-        nav.addWidget(self.prev)
-        nav.addWidget(self.next)
-        nav.addStretch(1)
-        nav.addWidget(label(core.TRANSLATION, wrap=False, muted=True))
-        self.box.addLayout(nav)
+        translation = label(core.TRANSLATION, wrap=self.app.narrow, muted=True)
+        translation.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        add_rows(self.box, self.app.narrow,
+                 [book_label, self.book, chapter_label, self.chapter_box, self.prev,
+                  self.next, None, translation],
+                 [[book_label, self.book, chapter_label, self.chapter_box, None],
+                  [self.prev, self.next, 12, translation]])
 
         self.text = ChapterText(self)
         self.text.document().setDocumentMargin(12)
