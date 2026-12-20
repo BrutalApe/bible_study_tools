@@ -22,7 +22,7 @@ try:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox
+    from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox, QToolButton
 except ImportError:              # no PySide6: the tkinter version's tests still run
     QApplication = None
 
@@ -233,6 +233,12 @@ class QtTests(unittest.TestCase):
             panel = app.show_tool(tool)
             with self.subTest(tool=tool.__name__):
                 self.assertLessEqual(panel.minimumSizeHint().width(), 400)
+        # Big enough for a finger: tick boxes and the tab row's arrows
+        highlights = app.show_tool(bible_study_qt.HighlightsPanel)
+        self.assertGreaterEqual(highlights.checks[0].sizeHint().height(), 32)
+        arrows = app.tabs.tabBar().findChildren(QToolButton)
+        self.assertEqual(len(arrows), 2)
+        self.assertTrue(all(arrow.width() >= 36 for arrow in arrows))
 
     def test_on_a_phone_the_tables_fit_without_scrolling_sideways(self):
         app = self.start(tabs_only=True)

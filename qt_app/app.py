@@ -25,6 +25,15 @@ from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QMenu, QT
 from qt_app import themes
 from qt_app.widgets import roomy, show_error
 
+# On a phone, things a finger must hit are made bigger: tick boxes, round
+# choices, and the arrows that scroll the row of tabs (Qt draws them 12 px wide)
+TOUCH_STYLE = """
+    QCheckBox::indicator, QRadioButton::indicator { width: 22px; height: 22px; }
+    QCheckBox, QRadioButton { spacing: 8px; min-height: 32px; }
+    QTabBar::scroller { width: 72px; }
+    QTabBar QToolButton { min-width: 36px; }
+"""
+
 LAYOUT = "qt_layout"        # the settings key for the tools' arrangement
 
 
@@ -201,6 +210,7 @@ class MainWindow(QMainWindow):
             qapp = QApplication.instance()
             if not hasattr(qapp, "long_press"):
                 qapp.long_press = LongPress(qapp)
+            self.setStyleSheet(TOUCH_STYLE)
             self.tabs = QTabWidget()
             self.tabs.setDocumentMode(True)
             self.tabs.currentChanged.connect(self._tab_changed)
