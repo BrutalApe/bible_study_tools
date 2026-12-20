@@ -77,13 +77,26 @@ def fill_menu(menu, items, open_sub=None):
     return menu
 
 
+def roomy(menu, spare=24):
+    """On a phone, a menu a little wider than its longest item. Qt makes it
+    just wide enough, and at a phone's scale (2.625) the longest items are then
+    drawn cut short ("High con...st light")."""
+    def widen():
+        if menu.property("natural_width") is None:     # Qt's hint then counts the minimum
+            menu.setProperty("natural_width", menu.sizeHint().width())
+        menu.setMinimumWidth(menu.property("natural_width") + spare)
+    if touch_screen():
+        menu.aboutToShow.connect(widen)
+    return menu
+
+
 def popup_menu(widget, pos, items):
     """Show a menu of items at pos (in widget's coordinates). Returns it."""
     open_sub = None
     if touch_screen():          # the submenu as a menu of its own, once this one closes
         def open_sub(sub):
             QTimer.singleShot(0, lambda: popup_menu(widget, pos, sub))
-    menu = fill_menu(QMenu(widget), items, open_sub)
+    menu = roomy(fill_menu(QMenu(widget), items, open_sub))
     if not menu.isEmpty():
         menu.popup(widget.mapToGlobal(pos))
     return menu

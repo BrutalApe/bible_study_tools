@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QMenu, QT
                                QToolButton, QVBoxLayout, QWidget)
 
 from qt_app import themes
-from qt_app.widgets import show_error
+from qt_app.widgets import roomy, show_error
 
 LAYOUT = "qt_layout"        # the settings key for the tools' arrangement
 
@@ -452,10 +452,13 @@ class MainWindow(QMainWindow):
             window.addAction("Put every tool back in one row of tabs").triggered.connect(
                 self.dock_all)
         close = QAction("Close this tool", self)
-        close.setShortcut(QKeySequence("Ctrl+W"))
         close.triggered.connect(lambda: self.close_tool())
         window.addAction(close)
-        self.addAction(close)               # its shortcut works with the menus hidden too
+        if self.tabs_only:                  # not shown on the Menu, where it means nothing
+            QShortcut(QKeySequence("Ctrl+W"), self).activated.connect(close.trigger)
+        else:
+            close.setShortcut(QKeySequence("Ctrl+W"))
+            self.addAction(close)           # its shortcut works with the menus hidden too
 
         theme = QMenu("T&heme", self)
         self._theme_actions = QActionGroup(self)
@@ -472,7 +475,7 @@ class MainWindow(QMainWindow):
             self.menuBar().hide()
             # One flat menu: on Android a tap on a cascading submenu's item
             # never fires it
-            menu = QMenu(self)
+            menu = roomy(QMenu(self))
             for sub in (tools, window, theme):
                 menu.addSection(sub.title().replace("&", ""))
                 menu.addActions(sub.actions())

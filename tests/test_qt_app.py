@@ -215,6 +215,15 @@ class QtTests(unittest.TestCase):
         self.assertEqual([a.text() for a in actions if a.isSeparator() and a.text()],
                          ["Tools", "Window", "Theme"])
         self.assertFalse(any(a.menu() for a in actions))
+        # No key shortcuts shown (nothing to press on a phone), and room to
+        # spare, so the longest names aren't cut short
+        self.assertFalse(any(a.shortcut().toString() for a in actions))
+        menu = app.menu_button.menu()
+        for _twice in range(2):                         # and no wider the second time
+            menu.popup(app.menu_button.mapToGlobal(app.menu_button.rect().bottomLeft()))
+            pump(0.1)
+            self.assertEqual(menu.width(), menu.property("natural_width") + 24)
+            menu.close()
         dict((a.text(), a) for a in actions)["Highlights"].trigger()
         self.assertIs(app.tabs.currentWidget(), app.panels[bible_study_qt.HighlightsPanel])
 
