@@ -222,6 +222,37 @@ class QtTests(unittest.TestCase):
             with self.subTest(tool=tool.__name__):
                 self.assertLessEqual(panel.minimumSizeHint().width(), 400)
 
+    def test_on_a_phone_press_and_hold_opens_the_menu(self):
+        app = self.start(tabs_only=True)
+        self.assertLess(app.minimumSize().width(), 411)     # the phone sizes the window
+        greek = app.show_tool(GreekPanel)
+        pump(0.1)
+        viewport = greek.table.viewport()
+        where = greek.table.visualRect(greek.model.index(0, 1)).center()
+        # A tap is only a tap
+        QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, where)
+        QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, where)
+        pump(0.8)
+        self.assertIsNone(QApplication.activePopupWidget())
+        # Held: the row's menu, as a right-click gives
+        QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, where)
+        self.assertTrue(pump(2, until=lambda: QApplication.activePopupWidget() is not None))
+        menu = QApplication.activePopupWidget()
+        self.assertTrue(any(a.text().startswith("Highlight this word")
+                            for a in menu.actions()))
+        menu.close()
+        QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, where)
+        # Held but moved (a scroll): no menu
+        QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, where)
+        QTest.mouseMove(viewport, where + QPoint(0, 60))
+        pump(0.8)
+        self.assertIsNone(QApplication.activePopupWidget())
+        QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, where + QPoint(0, 60))
+        # The hints say how
+        self.assertIn("Press and hold", app.show_tool(bible_study_qt.ReaderPanel).detail.text())
+        self.assertIn("Press and hold",
+                      app.show_tool(bible_study_qt.HighlightsPanel).status.text())
+
     def test_the_key_text_suits_the_system(self):
         for windows, android, says, saves in (
                 (True, False, "PowerShell", True),

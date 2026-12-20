@@ -178,7 +178,8 @@ class ReaderPanel(ToolWidget):
         lay = QVBoxLayout(details)
         lay.setContentsMargins(0, 6, 0, 0)
         top = QHBoxLayout()
-        self.detail = label(core.HINT)
+        self.hint = core.PHONE_HINT if self.app.narrow else core.HINT
+        self.detail = label(self.hint)
         top.addWidget(self.detail, 1)
         row, buttons = button_row([("Open in the Greek tool", lambda: self.open_in_greek())],
                                   stretch=False)
@@ -455,7 +456,7 @@ class ReaderPanel(ToolWidget):
     def _show_details(self, piece):
         self.detail_ids = []
         if piece is None:
-            self.detail.setText(core.HINT)
+            self.detail.setText(self.hint)
             set_rows(self.details, [])
             self.btn_greek.setEnabled(False)
             self._fit_details([])

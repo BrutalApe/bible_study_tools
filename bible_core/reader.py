@@ -23,6 +23,9 @@ TRANSLATION = "Berean Standard Bible (public domain)"
 BSB_TABLES = "https://bereanbible.com/bsb_tables.tsv"
 HINT = ("Click a word to see the Greek behind it; double-click it to open the Greek "
         "tool there. Words in italics were supplied by the translators.")
+PHONE_HINT = ("Tap a word to see the Greek behind it; double-tap it to open the Greek "
+              "tool there. Press and hold for more. Words in italics were supplied by "
+              "the translators.")
 
 # The Greek words' table below the text: the Greek tool's columns, but only
 # the full grammar, and its English column named for what it is

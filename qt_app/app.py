@@ -17,8 +17,8 @@ names, so the screen-free modules (bible_core) work with either:
 
 import base64
 
-from PySide6.QtCore import QByteArray, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QContextMenuEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QMenu, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -129,6 +129,49 @@ class _ToolDock(QDockWidget):
         QTimer.singleShot(0, lambda: window.forget(type(self.panel)))
 
 
+class LongPress(QObject):
+    """On a phone, pressing and holding opens the right-click menu where the
+    finger is (Qt on Android doesn't: a touch only ever makes left clicks).
+    Watches every press in the program; moving the finger, or lifting it
+    before HOLD_MS, is an ordinary press, drag or scroll."""
+
+    HOLD_MS = 600
+
+    def __init__(self, qapp):
+        super().__init__(qapp)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(self.HOLD_MS)
+        self.timer.timeout.connect(self._held)
+        self.widget = self.pos = self.global_pos = None
+        self.slack = max(QApplication.startDragDistance(), 12)
+        qapp.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress and isinstance(obj, QWidget):
+            if event.button() == Qt.LeftButton and not self.timer.isActive():
+                # (the first widget to see a press is the one under the finger;
+                # its parents see the same press after it)
+                self.widget, self.pos = obj, event.position().toPoint()
+                self.global_pos = event.globalPosition().toPoint()
+                self.timer.start()
+        elif kind == QEvent.MouseMove and self.timer.isActive():
+            if (event.globalPosition().toPoint() - self.global_pos).manhattanLength() \
+                    > self.slack:
+                self.timer.stop()
+        elif kind == QEvent.MouseButtonRelease:
+            self.timer.stop()
+        return False
+
+    def _held(self):
+        widget = self.widget
+        self.widget = None
+        if widget is not None and widget.isVisible():
+            QApplication.sendEvent(widget, QContextMenuEvent(
+                QContextMenuEvent.Mouse, QPoint(self.pos), QPoint(self.global_pos)))
+
+
 class MainWindow(QMainWindow):
     """The main window: a tab per open tool, a Tools menu to open more, and
     the services the tools share."""
@@ -142,16 +185,22 @@ class MainWindow(QMainWindow):
         self.menu_items = list(menu_items)
         self.tabs_only = tabs_only
         self.narrow = tabs_only     # tools lay out their controls for a phone
+        # What opens a menu, for the tools' hints
+        self.menu_gesture = "Press and hold" if tabs_only else "Right-click"
         self.panels = {}            # tool class -> its open ToolWidget
         self.docks = {}             # tool class -> its _ToolDock (dock mode)
         self._actions = {}          # kind -> [action dicts]
         self._subscribers = {}
         self._last_panel = None
         self.resize(1200, 800)
-        self.setMinimumSize(700, 450)
+        if not tabs_only:               # a phone sizes the window to its screen
+            self.setMinimumSize(700, 450)
         themes.apply_theme(QApplication.instance(), settings.get("theme", themes.DEFAULT_THEME))
 
         if tabs_only:
+            qapp = QApplication.instance()
+            if not hasattr(qapp, "long_press"):
+                qapp.long_press = LongPress(qapp)
             self.tabs = QTabWidget()
             self.tabs.setDocumentMode(True)
             self.tabs.currentChanged.connect(self._tab_changed)

@@ -65,7 +65,8 @@ class HighlightsPanel(ToolWidget):
             self.table.setColumnWidth(c, width)
         self.table.customContextMenuRequested.connect(self.show_menu)
         self.box.addWidget(self.table, 1)
-        self.status = label("Right-click a row for actions.", wrap=self.app.narrow)
+        self.status = label(f"{self.app.menu_gesture} a row for actions.",
+                            wrap=self.app.narrow)
         self.box.addWidget(self.status)
         self.rows = []
         self.listen(hl.MESSAGE, self.refresh)
@@ -83,7 +84,7 @@ class HighlightsPanel(ToolWidget):
         set_rows(self.table, [core.row_values(s, item) for item in self.rows],
                  backgrounds=[hl.color_value(item["color"]) for item in self.rows])
         self.status.setText(f"{len(self.rows)} of {len(s.items)} highlights listed. "
-                            "Right-click a row for actions.")
+                            f"{self.app.menu_gesture} a row for actions.")
 
     def on_theme(self, colors):
         for c, swatch in enumerate(self.swatches):
