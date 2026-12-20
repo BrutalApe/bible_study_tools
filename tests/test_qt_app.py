@@ -692,6 +692,15 @@ class QtTests(unittest.TestCase):
             panel.save_result()
         self.assertEqual(documents[uri + "0"], b"John 3:16 For God so loved the world")
         self.assertTrue(panel.status.text().startswith("Saved"))
+        # Browse: the box shows the document's name; the address is kept to read and save
+        with mock.patch.object(qt_files, "QFile", FakeQFile), \
+                mock.patch.object(QFileDialog, "getOpenFileName", return_value=(uri, "")):
+            panel.pick_file()
+        self.assertEqual(panel.input.toPlainText(), "Psalm 23 – the shepherd")
+        self.assertNotIn("content:", panel.path.text())
+        self.assertEqual(panel.save_state()["path"], uri)
+        panel.load_state(panel.save_state())
+        self.assertEqual((panel.source, panel.path.text()), (uri, qt_files.display_name(uri)))
         # A provider that refuses the document: an error, not a crash
         with mock.patch.object(qt_files, "QFile", FakeQFile), \
                 mock.patch.object(QFileDialog, "getOpenFileName",

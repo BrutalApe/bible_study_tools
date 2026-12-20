@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGroupBox, QHBoxLayout, Q
 from bible_core import verses
 from first_run.checks import KEY_MESSAGE
 from qt_app.app import ToolWidget
-from qt_app.files import display_name, has_extension, read_text, write_text
+from qt_app.files import display_name, has_extension, is_content, read_text, write_text
 from qt_app.references import ReferenceList, ReferenceText
 from qt_app.widgets import button_row, label, run_in_background, show_error
 from verse_referencer import bible_refs
@@ -30,7 +30,8 @@ class VerseReferencerPanel(ToolWidget):
         lay = QVBoxLayout(top)
         row = QHBoxLayout()
         row.addWidget(QLabel("Text file:"))
-        self.path = QLineEdit()
+        self.source = ""          # the file's path, or its content:// address on Android
+        self.path = QLineEdit()   # shows the path, or the document's name
         self.path.setReadOnly(True)
         row.addWidget(self.path, 1)
         browse = QPushButton("Browse...")
@@ -105,9 +106,16 @@ class VerseReferencerPanel(ToolWidget):
         except OSError as e:
             show_error(self, f"Couldn't open the file:\n{e}")
             return
-        self.path.setText(path)
+        self.show_source(path)
         self.input.setPlainText(text)
         self.status.setText(f"Loaded {display_name(path)}")
+
+    def show_source(self, path):
+        """Remember the file text came from. On Android it's a content://
+        address, so the box shows the document's name instead."""
+        self.source = path
+        self.path.setText(display_name(path) if is_content(path) else path)
+        self.path.setToolTip(path)
 
     def translation_changed(self, value):
         self.app.settings[verses.SETTING] = value
@@ -159,7 +167,7 @@ class VerseReferencerPanel(ToolWidget):
             self.status.setText("Nothing to save yet: press Add verses first.")
             return
         path, _filter = QFileDialog.getSaveFileName(
-            self, "Save the result", verses.result_name(display_name(self.path.text())),
+            self, "Save the result", verses.result_name(display_name(self.source)),
             "Text files (*.txt)")
         if not path:
             return
@@ -175,15 +183,15 @@ class VerseReferencerPanel(ToolWidget):
     def clear(self):
         self.input.setPlainText("")
         self.output.setPlainText("")
-        self.path.setText("")
+        self.show_source("")
         self.status.setText("Cleared.")
 
     def save_state(self):
-        return {"path": self.path.text(), "input": self.input.toPlainText(),
+        return {"path": self.source, "input": self.input.toPlainText(),
                 "output": self.output.toPlainText(), "status": self.status.text()}
 
     def load_state(self, state):
-        self.path.setText(state.get("path", ""))
+        self.show_source(state.get("path", ""))
         self.input.setPlainText(state.get("input", ""))
         self.output.setPlainText(state.get("output", ""))
         self.status.setText(state.get("status", ""))
