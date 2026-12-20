@@ -642,8 +642,11 @@ class QtTests(unittest.TestCase):
                 del self.data[size:]
                 return True
 
-            def size(self):
-                return len(self.data)
+            def size(self):                 # stale, as on the emulator: not to be trusted
+                return len(documents.get(self.path, b""))
+
+            def handle(self):               # no file descriptor to check
+                return -1
 
             def readAll(self):
                 return QByteArray(documents[self.path])

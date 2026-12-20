@@ -79,9 +79,12 @@ def write_text(path, text):
             raise OSError(f"Couldn't save all of {display_name(path)}: {f.errorString()}")
         # Truncate alone isn't enough: on the Android 15 emulator a shorter
         # save still kept the old file's end. So cut it to the new length.
-        if not f.resize(len(data)) and f.handle() >= 0:
-            os.ftruncate(f.handle(), len(data))
-        if f.size() > len(data):
+        # The check asks the file itself (fstat), not QFile.size(), which for
+        # a content:// document still gave the old length after the cut.
+        handle = f.handle()
+        if not f.resize(len(data)) and handle >= 0:
+            os.ftruncate(handle, len(data))
+        if handle >= 0 and os.fstat(handle).st_size > len(data):
             raise OSError(f"Couldn't shorten {display_name(path)}: the end of the "
                           "older text is still in it")
     finally:
