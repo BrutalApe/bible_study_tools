@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from greek_analysis_tool.greek_analysis_tool import open_read_only
+from bible_core.words import open_read_only
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GREEK = os.path.join(ROOT, "greek_analysis_tool")
@@ -34,6 +34,10 @@ SOURCE_FILES = [os.path.join(GREEK, "build", "source", name) for name in
 # Where to download the database, and what it must look like. Written by
 # make_release_zip.py; upload the zip it makes to a GitHub Release.
 DOWNLOAD_INFO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database.json")
+
+# What a front end publishes to its tools (app.publish) when Setup changes them
+DATABASE_MESSAGE = "database installed"     # the database arrived (the first, or a new one)
+KEY_MESSAGE = "api key changed"             # the API.Bible key was saved or removed
 
 KEY_NAME = "APIBIBLE_KEY"
 NASB95_ID = "b8ee27bcd1cae43a-01"     # API.Bible's ID for the NASB 1995

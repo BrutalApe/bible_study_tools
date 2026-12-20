@@ -50,7 +50,8 @@ To check the matching without building: `py build\parse_bsb.py`.
 
 | Path | What it is |
 |---|---|
-| `greek_analysis_tool.py` | The app: database access in `WordDB`, the screen in `GreekView`, and the stand-alone window in `run_gui` |
+| `..\bible_core\words.py` | The database (`WordDB`), searches and chapter steps, with no screen code: shared by this tool and the Qt version (`..\qt_app\tools\greek.py`) |
+| `greek_analysis_tool.py` | The tkinter screen in `GreekView`, and the stand-alone window in `run_gui` |
 | `panel.py` | Puts `GreekView` in a tab of the Bible Study program (`..\bible_study.py`) |
 | `greek_analysis_tool.spec` | PyInstaller build settings |
 | `data/nt.sqlite` | Word database (downloaded by Setup, or built; not in git) |

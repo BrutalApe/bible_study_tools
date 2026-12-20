@@ -10,6 +10,7 @@ The work itself is done by bible_refs.py; this file is only the screen.
 import os
 from tkinter import filedialog
 
+from bible_core import verses
 from first_run.window import KEY_MESSAGE
 from shared.references import ReferenceList, attach_reference_menu
 from toolkit.app import ToolPanel
@@ -21,20 +22,10 @@ from toolkit.files import read_text, write_text
 
 from . import bible_refs
 
-SETTING = "verse_referencer.translation"
+# The names other code has always found here
+SETTING = verses.SETTING
+default_translation = verses.default_translation
 RUN = "Add verses  (Ctrl+Enter)"
-
-
-def default_translation():
-    """The translation to start on when the user hasn't picked one: the
-    usual one (NASB95) if there's an API.Bible key for it, otherwise one
-    that works offline (ASV), so a first run without a key just works."""
-    choices = bible_refs.usable_translations()
-    offline = [name for name in choices if bible_refs.TRANSLATIONS[name].get("bible_file")]
-    default = bible_refs.DEFAULT_TRANSLATION
-    if default in choices and (default in offline or os.environ.get("APIBIBLE_KEY")):
-        return default
-    return offline[0] if offline else choices[0]
 
 
 class VerseReferencerPanel(ToolPanel):
@@ -46,11 +37,8 @@ class VerseReferencerPanel(ToolPanel):
         top = group(self, "Input")
         self.path = file_picker(top, "Text file:", on_pick=self.load_file)
         self.running = False      # True while Add verses works in the background
-        choices = bible_refs.usable_translations()
-        start = self.app.settings.get(SETTING)
-        if start not in choices:  # none picked yet, or one that was renamed or removed
-            start = default_translation()
-        self.translation = dropdown(top, "Translation:", choices, value=start,
+        self.translation = dropdown(top, "Translation:", bible_refs.usable_translations(),
+                                    value=verses.start_translation(self.app.settings),
                                     on_change=self.translation_changed)
         self.key_note = label(top, "", wrap="fit", hide_when_empty=True)
         self.update_key_note()
@@ -101,13 +89,7 @@ class VerseReferencerPanel(ToolPanel):
         self.update_key_note()
 
     def update_key_note(self):
-        tr = bible_refs.TRANSLATIONS[self.translation.get()]
-        if tr.get("bible_file"):
-            self.key_note.set("Reads a Bible file on this computer (no internet).")
-        elif os.environ.get("APIBIBLE_KEY"):
-            self.key_note.set("Uses API.Bible; chapters already fetched are reused.")
-        else:
-            self.key_note.set("Needs an API.Bible key: add one in Tools > Setup...")
+        self.key_note.set(verses.key_note(self.translation.get()))
 
     def add_verses(self):
         text = get_text(self.input)
@@ -121,19 +103,11 @@ class VerseReferencerPanel(ToolPanel):
         self.status.set(f"Adding {translation} verses...")
 
         def work():                      # runs in the background: no widgets here
-            source = bible_refs.make_source(translation)
-            result, n_refs, n_verses = bible_refs.annotate(text, translation, source)
-            return result, n_refs, n_verses, getattr(source, "calls", None)
+            return verses.add_verses(text, translation)
 
         def done(answer):
-            result, n_refs, n_verses, calls = answer
+            result, msg = answer
             set_text(self.output, result)
-            msg = f"{n_refs} references, {n_verses} verses ({translation})"
-            if calls is not None:
-                msg += f", {calls} API.Bible calls"
-            limit = bible_refs.TRANSLATIONS[translation].get("verse_limit")
-            if limit and n_verses > limit:
-                msg += f"  WARNING: over the {limit}-verse quotation limit"
             self.status.set(msg)
             run_button.state(["!disabled"])
             self.running = False
@@ -151,9 +125,7 @@ class VerseReferencerPanel(ToolPanel):
         if not result.strip():
             self.status.set("Nothing to save yet: press Add verses first.")
             return
-        suggested = ""
-        if self.path.get():
-            suggested = os.path.splitext(os.path.basename(self.path.get()))[0] + "_verses.txt"
+        suggested = verses.result_name(self.path.get())
         path = filedialog.asksaveasfilename(defaultextension=".txt",
                                             initialfile=suggested,
                                             filetypes=[("Text files", "*.txt")])

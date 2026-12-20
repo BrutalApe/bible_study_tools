@@ -25,6 +25,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bible_study                                                  # noqa: E402
+from bible_core import highlights as core_hl                         # noqa: E402
 from first_run import checks                                        # noqa: E402
 from first_run.window import DATABASE_MESSAGE, KEY_MESSAGE, open_setup  # noqa: E402
 from greek_analysis_tool import greek_analysis_tool as greek       # noqa: E402
@@ -126,7 +127,7 @@ class TempFiles(unittest.TestCase):
                 (bible_study, "SETTINGS_FILE", os.path.join(self.dir, "settings.json")),
                 (bible_study, "OLD_SETTINGS", os.path.join(self.dir, "old_settings.json")),
                 (toolkit_settings, "settings_dir", lambda name: user_settings / name),
-                (hl, "HIGHLIGHTS_FILE", os.path.join(self.dir, "highlights.json")),
+                (core_hl, "HIGHLIGHTS_FILE", os.path.join(self.dir, "highlights.json")),
                 (checks, "DB_PATH", self.db_path),
                 (checks, "ROOT", self.dir),
                 (checks, "_saved_key", lambda: ""),            # never the real key
@@ -181,7 +182,7 @@ class LogicTests(TempFiles):
         self.assertEqual(len(rows), 1)
 
     def test_damaged_highlights_file_is_kept(self):
-        with open(hl.HIGHLIGHTS_FILE, "w", encoding="utf-8") as f:
+        with open(core_hl.HIGHLIGHTS_FILE, "w", encoding="utf-8") as f:
             f.write("{not json")
         s = hl.HighlightStore()
         self.assertIn("damaged", s.problem)
@@ -418,7 +419,7 @@ class AppTests(TempFiles):
         self.assertEqual(len(highlights.rows), 1)
         self.assertIn("(1)", highlights.checks[1].cget("text"))
         self.assertIn("hl1", notes.text.tag_names("1.1"))
-        self.assertTrue(os.path.exists(hl.HIGHLIGHTS_FILE))   # saved, in the test folder
+        self.assertTrue(os.path.exists(core_hl.HIGHLIGHTS_FILE))   # saved, in the test folder
 
     def test_move_between_tab_and_window_keeps_state(self):
         """A tool moves as it is: nothing is rebuilt, so nothing is lost."""

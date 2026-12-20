@@ -3,6 +3,7 @@
 
 a = Analysis(
     ["greek_analysis_tool.py"],
+    pathex=[".."],      # the project folder: bible_core, verse_referencer, toolkit
     datas=[("data/nt.sqlite", "data"), ("NOTICE.txt", ".")],
     excludes=["numpy", "pandas", "matplotlib"],
 )

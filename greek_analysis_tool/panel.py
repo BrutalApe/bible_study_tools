@@ -15,6 +15,9 @@ Bible Study window:
 
 from tkinter import ttk
 
+from bible_core import highlights as core_hl
+from bible_core import words as core
+from bible_core.words import STRONGS_KIND, WORD_KIND, WORDS_MESSAGE  # noqa: F401
 from first_run.window import DATABASE_MESSAGE, open_setup
 from shared import highlights as hl
 from shared.references import KIND, make_reference, reference_menu_items
@@ -23,10 +26,6 @@ from toolkit.app import ToolPanel
 from toolkit.blocks import button_row, heading, label, popup_menu
 
 from .greek_analysis_tool import DatabaseUnusable, GreekView, WordDB
-
-STRONGS_KIND = "strongs"    # app.add_action() kind for a Strong's number, e.g. "26"
-WORD_KIND = "greek word"    # app.add_action() kind for one word: its id (WordDB.words_by_id)
-WORDS_MESSAGE = "greek words selected"   # app.publish(WORDS_MESSAGE, word_ids=[...])
 
 
 class GreekAnalysisPanel(ToolPanel):
@@ -119,17 +118,9 @@ class GreekAnalysisPanel(ToolPanel):
             self.view = None
             box = ttk.Frame(self, padding=30)
             box.pack(anchor="n")
-            if isinstance(problem, DatabaseUnusable):
-                heading(box, "The Greek word database can't be read")
-                label(box, "The file is there, but it's damaged or incomplete "
-                           f"({problem.reason}). Setup can download it again (about "
-                           "10 MB) or build it from the source files.", wrap=520)
-            else:
-                heading(box, "The Greek word database isn't installed yet")
-                label(box, "The Greek Analysis tool needs it: every word of the Greek New "
-                           "Testament with its grammar and Strong's number. Setup can "
-                           "download it (about 10 MB) or build it from the source files.",
-                      wrap=520)
+            title, text = core.database_problem(problem)
+            heading(box, title)
+            label(box, text, wrap=520)
             button_row(box, [("Set up the database...", lambda: open_setup(self.app))])
             return
         self.view = GreekView(self, db, fonts=(themes.ui_font(11),
@@ -187,25 +178,10 @@ class GreekAnalysisPanel(ToolPanel):
                                               form, grammar)
 
     def filter_choices(self):
-        s = hl.store(self.app)
-        return ["All words", "Any highlight"] + [s.label(c) for c in range(len(hl.COLORS))]
+        return core_hl.filter_choices(hl.store(self.app))
 
     def filter_targets(self, index):
-        colors = None if index == 1 else {index - 2}
-        targets = {"verses": [], "words": [], "strongs": [], "forms": [], "grammar": []}
-        for item in hl.store(self.app).with_color(colors):
-            if item["kind"] == "verse":
-                targets["verses"].append((item["book"], item["chapter"], item["verse"]))
-            elif item["kind"] == "word":
-                targets["words"].append((item["book"], item["chapter"], item["verse"],
-                                         item["word"]))
-            elif item["kind"] == "form":
-                targets["forms"].append(item["form"])
-            elif item["kind"] == "grammar":
-                targets["grammar"].append((item["strongs"], item["grammar"]))
-            else:
-                targets["strongs"].append(item["strongs"])
-        return targets
+        return core_hl.filter_targets(hl.store(self.app), index)
 
     # ---- right-click menu on a word row -------------------------------------
 
@@ -213,31 +189,13 @@ class GreekAnalysisPanel(ToolPanel):
         book, chapter, verse_no = verse
         ref = make_reference(book, chapter, verse_no)
         word = self.view.selected_word()
-        here = (hl.word_key(book, chapter, verse_no, word["word"]),
-                {"kind": "word", "book": book, "chapter": chapter, "verse": verse_no,
-                 "word": word["word"], "strongs": word["strongs"], "text": word["greek"]})
-        form = (hl.form_key(word["form"]),
-                {"kind": "form", "form": word["form"], "text": word["greek"]})
-        grammar = (hl.grammar_key(word["strongs"], word["grammar"]),
-                   {"kind": "grammar", "strongs": word["strongs"],
-                    "grammar": word["grammar"], "text": word["lemma"]})
-        everywhere = (hl.strongs_key(word["strongs"]),
-                      {"kind": "strongs", "strongs": word["strongs"], "text": word["lemma"]})
         items = reference_menu_items(self.app, [ref], GreekAnalysisPanel)
         # actions on the word itself (e.g. the Reader's), then highlights
         # from the narrowest (this one word) to the widest (every form of it)
         word_actions = self.app.actions_for(WORD_KIND, word["id"], exclude=GreekAnalysisPanel)
         items[2:2] = word_actions + ([None] if word_actions else []) + [
-            (f"Highlight this word ({word['greek']})", hl.color_menu_items(self.app, [here])),
-            (f"Highlight this exact form everywhere ({word['greek']})",
-             hl.color_menu_items(self.app, [form])),
-            (f"Highlight this word everywhere as {word['grammar']} "
-             f"({word['lemma']}, G{word['strongs']})",
-             hl.color_menu_items(self.app, [grammar])),
-            (f"Highlight this word everywhere, any form ({word['lemma']}, G{word['strongs']})",
-             hl.color_menu_items(self.app, [everywhere])),
-            None,
-        ]
+            (title, hl.color_menu_items(self.app, targets))
+            for title, targets in core_hl.word_targets(word)] + [None]
         popup_menu(event, items)
 
     # ---- moving between a tab and a window -----------------------------------

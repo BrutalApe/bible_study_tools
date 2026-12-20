@@ -10,6 +10,7 @@ send references here with their own right-click "Add to notes".
 import os
 from tkinter import filedialog
 
+from bible_core.references import spaced
 from shared.references import KIND, ReferenceList, attach_reference_menu
 from toolkit.app import ToolPanel
 from toolkit.blocks import (ask_yes_no_cancel, button_row, get_text, heading,
@@ -58,9 +59,7 @@ class NotesPanel(ToolPanel):
 
     def insert_reference(self, text):
         """Insert at the cursor, with a space before it if needed."""
-        before = self.text.get("insert -1c", "insert")
-        if before and not before.isspace():
-            text = " " + text
+        text = spaced(self.text.get("insert -1c", "insert"), text)
         self.text.insert("insert", text)
         self.text.see("insert")
         self.status.set(f"Added {text.strip()}")

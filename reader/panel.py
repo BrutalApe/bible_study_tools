@@ -15,15 +15,18 @@ Words the translators supplied to make the English read well, with no Greek
 word behind them, are in italics.
 """
 
-import os
-import re
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from bible_core import reader as core
+from bible_core import words
+# The names other code has always found here
+from bible_core.reader import (BSB_TABLES, DETAILS, HEADINGS, HINT,  # noqa: F401
+                               PARAGRAPH_LOOK, SUPPLIED, TRANSLATION)
 from first_run import checks
 from first_run.window import DATABASE_MESSAGE, open_setup
-from greek_analysis_tool.greek_analysis_tool import COLUMNS, DatabaseUnusable, WordDB, row_values
+from greek_analysis_tool.greek_analysis_tool import DatabaseUnusable
 from greek_analysis_tool.panel import (STRONGS_KIND, WORD_KIND, WORDS_MESSAGE,
                                        GreekAnalysisPanel)
 from shared.references import KIND, make_reference, reference_menu_items
@@ -32,30 +35,6 @@ from toolkit.app import ToolPanel
 from toolkit.blocks import (button_row, fit_columns, heading, label, mix_colors, popup_menu,
                             protect_dropdowns, table, table_font, text_area)
 
-TRANSLATION = "Berean Standard Bible (public domain)"
-BSB_TABLES = "https://bereanbible.com/bsb_tables.tsv"
-HINT = ("Click a word to see the Greek behind it; double-click it to open the Greek "
-        "tool there. Words in italics were supplied by the translators.")
-
-# The Greek words' table below the text: the Greek tool's columns, but only
-# the full grammar, and its English column named for what it is
-DETAILS = [c for c in COLUMNS if c[0] != "grammar"]
-HEADINGS = {"english": "Literal"}
-SUPPLIED = re.compile(r"([\[\]{}])")      # the BSB's marks around supplied words
-
-
-# How each BSB paragraph style looks (parse_bsb.PARAGRAPH_STYLES): its first
-# line's indent and its wrapped lines' indent, in steps of three digits'
-# width, and the space above it in pixels.
-PARAGRAPH_LOOK = {
-    "reg": (0, 0, 6),               # prose
-    "tab1stline": (1, 0, 6),        # prose, its first line set in (letters)
-    "indent1": (1, 2, 1),           # a poetry line
-    "indent1stline": (1, 2, 8),     # a stanza's first line
-    "indent2": (2, 3, 1),           # a poetry line set further in
-    "list1": (1, 2, 1),
-    "list1stline": (1, 2, 8),
-}
 
 class ReaderPanel(ToolPanel):
     title = "Reader"
@@ -113,7 +92,7 @@ class ReaderPanel(ToolPanel):
         self.db = db
         self.books = {name: (bid, n) for bid, name, n in db.books}
         self.book, self.book_id, self.chapter = None, None, None
-        self.pieces = {}        # piece id -> (verse, its English, word ids)
+        self.pieces = {}        # piece id -> (verse, its English, word ids) (core.Chapter)
         self.order = []         # piece ids in reading order
         self.chosen = None      # the piece whose Greek words are listed
         self.hovered = None
@@ -129,26 +108,9 @@ class ReaderPanel(ToolPanel):
         how to put it right, instead of the text."""
         box = ttk.Frame(self, padding=30)
         box.pack(anchor="n")
-        if isinstance(problem, DatabaseUnusable):
-            heading(box, "The Greek word database can't be read")
-            label(box, "The Reader's text and links are in it, and the file is there, but "
-                       f"it's damaged or incomplete ({problem.reason}). Setup can download "
-                       "it again or build it from the source files.", wrap=520)
-        elif problem is not None:
-            heading(box, "The Greek word database isn't installed yet")
-            label(box, "The Reader shows the Berean Standard Bible with every word linked "
-                       "to the Greek word it translates. The text and links are in the "
-                       "Greek word database: Setup can download it or build it from the "
-                       "source files.", wrap=520)
-        else:
-            heading(box, "This Greek word database has no English text")
-            label(box, "The Reader shows the Berean Standard Bible with every word linked "
-                       "to the Greek word it translates, and this copy of the database was "
-                       "built without it. To add it, save the BSB's translation tables, "
-                       f"{BSB_TABLES} (85 MB, public domain), in "
-                       f"{os.path.join(checks.GREEK, 'build', 'source')} with the STEPBible "
-                       "files, then build the database again in Setup (Build from source "
-                       "files).", wrap=520)
+        title, text = core.database_problem(problem, checks.GREEK)
+        heading(box, title)
+        label(box, text, wrap=520)
         button_row(box, [("Set up the database...", lambda: open_setup(self.app))])
 
     def _fonts(self):
@@ -200,7 +162,7 @@ class ReaderPanel(ToolPanel):
         style = ttk.Style(self)
         style.configure("Reader.Treeview", font=self.font_table,
                         rowheight=self.font_table.metrics("linespace") + 6)
-        self.details = table(box, [(HEADINGS.get(key, title), 60) for key, title, _ in DETAILS],
+        self.details = table(box, [(title, 60) for title in core.detail_headings()],
                              height=4)
         self.details.configure(style="Reader.Treeview")
         self.details.bind("<Double-1>", self._detail_double_click)
@@ -240,64 +202,46 @@ class ReaderPanel(ToolPanel):
     # ---- showing a chapter ---------------------------------------------------
 
     def show_chapter(self, book, chapter):
+        laid = core.layout(self.db, book, chapter)
         bid, n = self.books[book]
-        chapter = min(max(1, chapter), n)
+        chapter = laid.number
         self.book, self.book_id, self.chapter = book, bid, chapter
         self.v_book.set(book)
         self.cb_chapter["values"] = [str(i) for i in range(1, n + 1)]
         self.v_chapter.set(str(chapter))
-        first, last = self.db.books[0], self.db.books[-1]
-        self.btn_prev.state(["!disabled"] if (bid, chapter) != (first[0], 1) else ["disabled"])
-        self.btn_next.state(["!disabled"] if (bid, chapter) != (last[0], last[2])
-                            else ["disabled"])
+        back, on = words.can_step(self.db.books, bid, chapter)
+        self.btn_prev.state(["!disabled"] if back else ["disabled"])
+        self.btn_next.state(["!disabled"] if on else ["disabled"])
         t = self.text
         t.configure(state="normal")
         t.delete("1.0", "end")
-        self.pieces.clear()
-        self.order.clear()
+        self.pieces, self.order = laid.pieces, laid.order
         self.chosen = self.hovered = None
-        t.insert("end", f"{book} {chapter}", "title")
-        last_verse, last_after, supplied, style = None, "", False, "reg"
-        for piece, verse, head, para, before, text, after, word_ids in \
-                self.db.bsb_chapter(bid, chapter):
-            if head:
+        for block in laid.blocks:
+            if block.kind == "title":
+                t.insert("end", block.text, "title")
+                continue
+            if block.kind == "heading":
                 t.insert("end", "\n")
-                t.insert("end", head, "heading")
-            style = para or style       # how this paragraph is set (indents)
-            line = f"para_{style}"
-            # A new line for a heading or paragraph, else a space between
-            # pieces (but none after a dash: the BSB closes them up)
-            if head or para or last_verse is None:
-                t.insert("end", "\n", line)
-            elif not last_after.endswith(("—", "–")):
-                t.insert("end", " ", line)
-            last_after = after
-            if verse != last_verse:
-                t.insert("end", str(verse), ("verse", f"v{verse}", line))
-                last_verse = verse
-            tags = ("piece", f"bsb{piece}", line)
-            t.insert("end", before, tags)
-            for part in SUPPLIED.split(text):
-                if part in ("[", "{", "]", "}"):
-                    supplied = part in "[{"
-                elif part:
-                    t.insert("end", part, tags + (("supplied",) if supplied else ()))
-            t.insert("end", after, tags)
-            self.pieces[piece] = (verse, SUPPLIED.sub("", text), word_ids)
-            self.order.append(piece)
+                t.insert("end", block.text, "heading")
+                continue
+            # How this paragraph is set (indents): on everything in it
+            line = f"para_{block.style}"
+            t.insert("end", "\n", line)
+            for run in block.runs:
+                if run.kind == "space":
+                    t.insert("end", run.text, line)
+                elif run.kind == "verse":
+                    t.insert("end", run.text, ("verse", f"v{run.verse}", line))
+                else:
+                    tags = ("piece", f"bsb{run.piece}", line)
+                    t.insert("end", run.text, tags + (("supplied",) if run.supplied else ()))
         t.configure(state="disabled")
         t.yview_moveto(0)
         self._show_details(None)
 
     def step(self, delta):
-        bid, chapter = self.book_id, self.chapter + delta
-        books = self.db.books
-        if chapter < 1 and bid > books[0][0]:
-            bid -= 1
-            chapter = books[bid - 1][2]
-        elif chapter > books[bid - 1][2] and bid < books[-1][0]:
-            bid, chapter = bid + 1, 1
-        self.show_chapter(books[bid - 1][1], chapter)
+        self.show_chapter(*words.step_chapter(self.db.books, self.book_id, self.chapter, delta))
 
     def go(self, book, chapter, verse=None):
         """Show a chapter, with a verse (if given) at the top and marked."""
@@ -307,8 +251,7 @@ class ReaderPanel(ToolPanel):
             return
         start = self.text.tag_ranges(f"v{verse}")
         if not start:
-            self.v_detail.set(f"There is no verse {verse} in {self.book} {self.chapter} "
-                              "in the BSB.")
+            self.v_detail.set(core.no_verse(self.book, self.chapter, verse))
             return
         self._mark([p for p in self.order if self.pieces[p][0] == verse])
         self._to_top(start[0])
@@ -322,10 +265,7 @@ class ReaderPanel(ToolPanel):
             if rows:
                 book, _bid, chapter, verse = rows[0][:4]
                 self.go(book, chapter, verse)
-                self.v_detail.set(f"{rows[0][4]} ({book} {chapter}:{verse}) has no English "
-                                  "of its own in the BSB: it's left untranslated (as the "
-                                  "Greek article often is), or the BSB's Greek text "
-                                  "doesn't have it.")
+                self.v_detail.set(core.untranslated(rows[0]))
             return
         _piece, bid, chapter, _verse = pieces[0]
         self.go(self.db.books[bid - 1][1], chapter)
@@ -385,21 +325,12 @@ class ReaderPanel(ToolPanel):
             return
         verse, english, word_ids = self.pieces[piece]
         rows = self.db.words_by_id(word_ids)
-        ref = f"{self.book} {self.chapter}:{verse}"
-        if rows:
-            these = "this Greek word" if len(rows) == 1 else f"these {len(rows)} Greek words"
-            self.v_detail.set(f"“{english}” ({ref}) translates {these}.")
-        else:
-            self.v_detail.set(f"“{english}” ({ref}) isn't linked to a Greek word: the BSB "
-                              "translates a word here that STEPBible's Greek text doesn't "
-                              "have, or has differently.")
-        keys = [c[0] for c in COLUMNS]
+        self.v_detail.set(core.describe(english, f"{self.book} {self.chapter}:{verse}", rows))
         shown = []
-        for row in rows:
-            values = dict(zip(keys, row_values(row)))
-            shown.append([values[key] for key, _title, _long in DETAILS])
-            tree.insert("", "end", values=shown[-1], tags=() if row[12] else ("nonna",))
-            self.detail_ids.append(row[WordDB.ID])
+        for values, in_na, word_id in core.detail_rows(rows):
+            shown.append(values)
+            tree.insert("", "end", values=values, tags=() if in_na else ("nonna",))
+            self.detail_ids.append(word_id)
         self.btn_greek.state(["!disabled"] if rows else ["disabled"])
         self._fit_details(shown)
 
@@ -415,11 +346,7 @@ class ReaderPanel(ToolPanel):
 
     def _move(self, delta):
         if self.order:
-            if self.chosen is None:
-                index = 0 if delta > 0 else len(self.order) - 1
-            else:
-                index = min(max(0, self.order.index(self.chosen) + delta), len(self.order) - 1)
-            self.choose(self.order[index])
+            self.choose(core.next_piece(self.order, self.chosen, delta))
         return "break"
 
     def open_in_greek(self, word_ids=None):
@@ -486,9 +413,7 @@ class ReaderPanel(ToolPanel):
             self.choose(piece, see=False)
         items = []
         if piece is not None and self.detail_ids:
-            english = self.pieces[piece][1]
-            if len(english) > 30:
-                english = english[:29] + "…"
+            english = core.short(self.pieces[piece][1])
             items += [(f"Open “{english}” in the Greek tool", self.open_in_greek), None]
         if t.tag_ranges("sel"):
             items += [("Copy", lambda: t.event_generate("<<Copy>>")), None]

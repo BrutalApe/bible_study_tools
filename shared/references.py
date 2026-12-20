@@ -1,5 +1,7 @@
 """
-references.py - Bible references you can right-click, for any tool.
+references.py - Bible references you can right-click, in the tkinter tools.
+Finding references and gathering their actions is in bible_core/references.py;
+this puts them on tkinter text boxes and tables.
 
 Tools offer actions for a reference ("Open in Greek tool", "Add to notes")
 with app.add_action(KIND, ...) in their register() method. Anything built
@@ -13,42 +15,20 @@ Both also show highlighted verses (see shared/highlights.py) in their
 highlight color, and update when a highlight changes.
 """
 
-from toolkit.blocks import (edit_menu_items, get_text, on_right_click,
-                            popup_menu, set_rows, table, table_row_at, debounce)
+from bible_core import references as core
+# The names tools have always found here
+from bible_core.references import (KIND, Segment, make_reference,  # noqa: F401
+                                   reference_menu_items)
 from shared import highlights as hl
-from verse_referencer import bible_refs
-
-KIND = "reference"   # the app.add_action() kind for Bible references
-Segment = bible_refs.Segment
-
-
-def make_reference(book, chapter, verse=None):
-    """A reference to one verse (or a whole chapter if verse is None)."""
-    return Segment(book, chapter, verse, chapter, verse)
-
-
-def reference_menu_items(app, segments, owner):
-    """Menu items for one or more references: a greyed-out title plus every
-    action other tools offer. Several references each get a sub-menu."""
-    def actions(seg):
-        found = app.actions_for(KIND, seg, exclude=owner)
-        return found or [("(no actions for this reference)", None)]
-
-    if len(segments) == 1:
-        seg = segments[0]
-        return [(seg.label(), None), None, *actions(seg)]
-    return [(seg.label(), actions(seg)) for seg in segments]
+from toolkit.blocks import (debounce, edit_menu_items, get_text, on_right_click,
+                            popup_menu, set_rows, table, table_row_at)
 
 
 def references_at(text_widget, event):
     """The references under the mouse in a Text widget, or [] if none."""
     index = text_widget.index(f"@{event.x},{event.y}")
     line_no, col = (int(n) for n in index.split("."))
-    line = text_widget.get(f"{line_no}.0", f"{line_no}.end")
-    for start, end, segs in bible_refs.find_reference_spans(line):
-        if start <= col <= end:
-            return segs
-    return []
+    return core.references_at(text_widget.get(f"{line_no}.0", f"{line_no}.end"), col)
 
 
 def attach_reference_menu(text_widget, app, owner):
@@ -68,12 +48,7 @@ def attach_reference_menu(text_widget, app, owner):
 def reference_color(app, segment):
     """The highlight color (0-9) of a reference: that of its first
     highlighted verse. None if none of its verses is highlighted."""
-    store = hl.store(app)
-    for key, _info in hl.verse_targets(segment):
-        color = store.color(key)
-        if color is not None:
-            return color
-    return None
+    return core.reference_color(hl.store(app), segment)
 
 
 def _set_tag_colors(widget):
@@ -90,12 +65,8 @@ def color_references(text_widget, app):
     def paint():
         for c in range(len(hl.COLORS)):
             text_widget.tag_remove(f"hl{c}", "1.0", "end")
-        for n, line in enumerate(get_text(text_widget).split("\n"), start=1):
-            for start, end, segs in bible_refs.find_reference_spans(line):
-                colors = [reference_color(app, seg) for seg in segs]
-                colors = [c for c in colors if c is not None]
-                if colors:
-                    text_widget.tag_add(f"hl{colors[0]}", f"{n}.{start}", f"{n}.{end}")
+        for n, start, end, color in core.span_colors(hl.store(app), get_text(text_widget)):
+            text_widget.tag_add(f"hl{color}", f"{n}.{start}", f"{n}.{end}")
 
     paint_soon = debounce(text_widget, 400, paint)
 
@@ -136,14 +107,9 @@ class ReferenceList:
         text_widget.bind("<<Modified>>", modified, add="+")
 
     def refresh(self):
-        rows, self.segments = [], []
-        # split("\n"), not splitlines(): the text box only starts a new line at
-        # "\n", so other line breaks (e.g. U+2028 from web pages) mustn't count.
-        for n, line in enumerate(get_text(self.text).split("\n"), start=1):
-            for seg in bible_refs.find_references(line):
-                rows.append((seg.label(), n))
-                self.segments.append(seg)
-        set_rows(self.tree, rows)
+        found = core.listed(get_text(self.text))
+        self.segments = [seg for _label, _line, seg in found]
+        set_rows(self.tree, [(label, line) for label, line, _seg in found])
         self.color_rows()
         if self.on_change:
             self.on_change()

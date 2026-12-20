@@ -18,8 +18,8 @@ from toolkit.blocks import (ask_yes_no, button_row, group, label, labeled_entry,
 
 from . import checks
 
-DATABASE_MESSAGE = "database installed"     # app.publish() when the database arrives
-KEY_MESSAGE = "api key changed"             # app.publish() when the key is saved or removed
+DATABASE_MESSAGE = checks.DATABASE_MESSAGE    # app.publish() when the database arrives
+KEY_MESSAGE = checks.KEY_MESSAGE              # app.publish() when the key is saved or removed
 API_SIGNUP = "https://api.bible"
 
 

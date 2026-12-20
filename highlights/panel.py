@@ -11,14 +11,13 @@ The highlights live in shared/highlights.py, so every tool sees the same ones.
 import tkinter as tk
 from tkinter import ttk
 
+from bible_core import highlights as core
 from shared import highlights as hl
 from shared.references import KIND, make_reference, reference_menu_items
 from toolkit.app import ToolPanel
 from toolkit.blocks import (group, heading, label, on_right_click, popup_menu,
                             status_bar, table, table_row_at)
-from verse_referencer.bible_refs import BOOK_INFO
 
-BOOK_ORDER = {name: n for n, name in enumerate(BOOK_INFO)}
 STRONGS_KIND = "strongs"    # same kind the Greek tool uses for "find everywhere"
 
 
@@ -100,29 +99,10 @@ class HighlightsPanel(ToolPanel):
         self.status.set(f"{len(self.rows)} of {len(s.items)} highlights listed. "
                         "Right-click a row for actions.")
 
-    @staticmethod
-    def sort_key(item):
-        if item["kind"] in hl.WHOLE_NT_KINDS:
-            place = (len(BOOK_ORDER), 0, 0, 0)       # after every verse
-        else:
-            place = (BOOK_ORDER.get(item["book"], 99), item["chapter"], item["verse"],
-                     item.get("word", 0))
-        return (item["color"], place, item.get("text", ""))
+    sort_key = staticmethod(core.sort_key)
 
     def row_values(self, item):
-        color = hl.store(self.app).label(item["color"])
-        kind = hl.KIND_NAMES[item["kind"]]
-        if item["kind"] == "strongs":
-            where = f"Whole NT (G{item['strongs']})"
-        elif item["kind"] == "grammar":
-            where = f"Whole NT (G{item['strongs']} as {item['grammar']})"
-        elif item["kind"] == "form":
-            where = "Whole NT (this form)"
-        else:
-            where = make_reference(item["book"], item["chapter"], item["verse"]).label()
-            if item["kind"] == "word":
-                where += f", word {item['word']}"
-        return (color, where, kind, item.get("text", ""))
+        return core.row_values(hl.store(self.app), item)
 
     def on_theme(self, colors):
         for c, swatch in enumerate(self.swatches):
@@ -152,8 +132,7 @@ class HighlightsPanel(ToolPanel):
         if table_row_at(self.tree, event) is None:
             return
         item = self.rows[self.tree.index(self.tree.selection()[0])]
-        target = [(item["key"], {k: v for k, v in item.items()
-                                 if k not in ("key", "color")})]
+        target = core.item_target(item)
         color_items = [("Color", hl.color_menu_items(self.app, target)),
                         ("Remove highlight",
                          lambda: hl.change(self.app, item["key"], None))]
