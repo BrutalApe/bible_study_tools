@@ -1,7 +1,7 @@
 """
 Checks for the Berean Standard Bible part of the database build
 (greek_analysis_tool/build/parse_bsb.py): reading the BSB tables, rebuilding
-the English, and linking its words to the Greek words.
+the English, and linking its words to the Hebrew and Greek words.
 
 Run from the bible_study_tools folder:   py -m unittest discover -s tests
 No window opens. Files go to a temporary folder. The last test also runs on
@@ -29,10 +29,14 @@ HEADER = ("Heb Sort\tGreek Sort\tBSB Sort\tVerse\tLanguage\tWLC / Nestle Base TR
 
 def row(greek_sort, bsb_sort, greek, strongs, english, verse_id="", heading="", par="",
         beg="", pnc="", end_quote="", end_text="", language="Greek"):
-    """One line of bsb_tables.tsv, with only the columns the build reads filled in."""
+    """One line of bsb_tables.tsv, with only the columns the build reads filled
+    in. A Hebrew or Aramaic word's order and Strong's number go in the Hebrew
+    columns."""
     cells = [""] * 23
-    cells[1], cells[2], cells[4], cells[5], cells[6] = str(greek_sort), str(bsb_sort), language, greek, greek
-    cells[11], cells[12], cells[13], cells[15] = strongs, verse_id, heading, par
+    hebrew = language != "Greek"
+    cells[0 if hebrew else 1], cells[2], cells[4], cells[5], cells[6] = \
+        str(greek_sort), str(bsb_sort), language, greek, greek
+    cells[10 if hebrew else 11], cells[12], cells[13], cells[15] = strongs, verse_id, heading, par
     cells[17], cells[18], cells[19], cells[20], cells[22] = beg, f" {english} ", pnc, end_quote, end_text
     return "\t".join(cells)
 
@@ -40,7 +44,12 @@ def row(greek_sort, bsb_sort, greek, strongs, english, verse_id="", heading="", 
 # Four short verses, written like the real tables: Greek order, with BSB Sort
 # giving the English order.
 ROWS = [
-    row(0, 1, "בְּרֵאשִׁ֖ית", "", "In the beginning", verse_id="Genesis 1:1", language="Hebrew"),
+    # "In the beginning God" (Hebrew), and the verse number the BSB prints
+    # after a psalm's title, which is left out
+    row(1, 1, "בְּרֵאשִׁ֖ית", "7225", "In the beginning", verse_id="Genesis 1:1", language="Hebrew",
+        par="<p class=|reg|>"),
+    row(3, 2, "אֱלֹהִ֑ים", "430", "God", language="Hebrew",
+        beg="<span class=|reftext|><a href=|#|><b>1</b></a></span>"),
     # "For God so loved the world." ('-': ὁ isn't translated). As in the real
     # tables, the heading is on the row that comes first in English.
     row(1, 104, "Οὕτως", "3779", "so", verse_id="John 3:16"),
@@ -102,10 +111,29 @@ class ReadAndRebuildTests(unittest.TestCase):
     def text(self, ref):
         return pb.text_of(pb.chunks(self.bsb[ref]))
 
-    def test_new_testament_greek_only(self):
-        self.assertEqual(set(self.bsb), {("John", 3, 16), ("Matthew", 1, 19), ("John", 3, 3),
-                                         ("Matthew", 1, 23)})
+    def test_both_testaments(self):
+        self.assertEqual(set(self.bsb), {("Genesis", 1, 1), ("John", 3, 16), ("Matthew", 1, 19),
+                                         ("John", 3, 3), ("Matthew", 1, 23)})
         self.assertEqual([w.greek for w in self.bsb[("John", 3, 16)]][:3], ["Οὕτως", "γὰρ", "ἠγάπησεν"])
+        # Strong's numbers with their language's letter
+        self.assertEqual([w.strongs for w in self.bsb[("Genesis", 1, 1)]], ["H7225", "H430"])
+        self.assertEqual(self.bsb[("John", 3, 16)][0].strongs, "G3779")
+
+    def test_hebrew_in_english_order(self):
+        self.assertEqual(self.text(("Genesis", 1, 1)), "In the beginning God")
+
+    def test_psalm_is_psalms(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        bsb = pb.read_bsb(write_tsv(folder, [
+            row(1, 1, "מִזְמ֥וֹר", "4210", "A Psalm", verse_id="Psalm 23:1", language="Hebrew"),
+            row(2, 2, "לְדָוִ֑ד", "1732", "of David", pnc=".", language="Hebrew")]))
+        self.assertEqual(set(bsb), {("Psalms", 23, 1)})
+
+    def test_paragraph_mark_after_a_verse_ignored(self):
+        word = pb.BsbWord(1, 1, "לָהֶֽם׃ס", "", "them")
+        self.assertEqual(word.key, pb.plain("לָהֶֽם׃"))
+        self.assertEqual(pb.plain("לָהֶֽם׃"), "להמ")            # final mem folded
 
     def test_english_in_english_order(self):
         self.assertEqual(self.text(("John", 3, 16)), "For God so loved the world.")
@@ -218,6 +246,14 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(links[("2 Corinthians", 13, 14)], {0: [5], 1: [6], 2: [7]})
         self.assertEqual(stats["not matched"], 0)
 
+    def test_hebrew_spelled_without_its_vowels(self):
+        # STEPBible splits a word into its parts with '/'; the BSB doesn't
+        bsb = {("Genesis", 1, 1): self.bsb_words(("בְּרֵאשִׁ֖ית", "H7225"), ("בָּרָ֣א", "H1254"))}
+        links, stats = pb.match_words(bsb, tag({("Genesis", 1, 1): [
+            (1, "בְּ/רֵאשִׁ֖ית", "H7225"), (2, "בָּרָ֣א", "H1254")]}))
+        self.assertEqual(links[("Genesis", 1, 1)], {0: [1], 1: [2]})
+        self.assertEqual(stats["spelling"], 2)
+
     def test_lone_word_not_taken_from_next_verse(self):
         # A verse that found most of its words doesn't take a single 'καὶ' from next door.
         bsb = {("Luke", 1, 1): self.bsb_words(("ἐγένετο", "1096"), ("δὲ", "1161"), ("καὶ", "2532"))}
@@ -228,7 +264,8 @@ class MatchTests(unittest.TestCase):
 
 
 class TablesTests(unittest.TestCase):
-    """add_bsb_tables() on a small database shaped like nt.sqlite."""
+    """add_bsb_tables() on a small database shaped like nt.sqlite (book ids
+    as in the real one: Genesis 1, Matthew 40, John 43)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -241,30 +278,36 @@ class TablesTests(unittest.TestCase):
                                 verse INTEGER, word_num INTEGER, greek TEXT, strongs TEXT);
         """)
         self.db.executemany("INSERT INTO books VALUES (?,?,?,?)",
-                            [(1, "Mat", "Matthew", 28), (4, "Jhn", "John", 21)])
-        greek = [(4, 3, 16, "οὕτως", "3779"), (4, 3, 16, "γὰρ", "1063"), (4, 3, 16, "ἠγάπησεν", "25"),
-                 (4, 3, 16, "ὁ", "3588"), (4, 3, 16, "θεὸς", "2316"), (4, 3, 16, "τὸν", "3588"),
-                 (4, 3, 16, "κόσμον,", "2889"),
-                 (1, 1, 19, "μὴ", "3361"), (1, 1, 19, "θέλων", "2309"), (1, 1, 19, "αὐτὴν", "846"),
-                 (1, 1, 19, "δειγματίσαι,", "1165")]
+                            [(1, "Gen", "Genesis", 50), (40, "Mat", "Matthew", 28),
+                             (43, "Jhn", "John", 21)])
+        greek = [(1, 1, 1, "בְּ/רֵאשִׁ֖ית", "H7225"), (1, 1, 1, "בָּרָ֣א", "H1254"),
+                 (1, 1, 1, "אֱלֹהִ֑ים", "H430"),
+                 (43, 3, 16, "οὕτως", "G3779"), (43, 3, 16, "γὰρ", "G1063"),
+                 (43, 3, 16, "ἠγάπησεν", "G25"), (43, 3, 16, "ὁ", "G3588"), (43, 3, 16, "θεὸς", "G2316"),
+                 (43, 3, 16, "τὸν", "G3588"), (43, 3, 16, "κόσμον,", "G2889"),
+                 (40, 1, 19, "μὴ", "G3361"), (40, 1, 19, "θέλων", "G2309"), (40, 1, 19, "αὐτὴν", "G846"),
+                 (40, 1, 19, "δειγματίσαι,", "G1165")]
         self.db.executemany("INSERT INTO words (book_id, chapter, verse, word_num, greek, strongs) "
                             "VALUES (?,?,?,?,?,?)", [(b, c, v, n, g, s) for n, (b, c, v, g, s) in enumerate(greek, 1)])
         self.ids = {g: i for i, g in self.db.execute("SELECT id, greek FROM words")}
-        path = write_tsv(self.tmp, ROWS[:13])         # Genesis, John 3:16, Matthew 1:19
+        path = write_tsv(self.tmp, ROWS[:14])         # Genesis, John 3:16, Matthew 1:19
         self.summary = pb.add_bsb_tables(self.db, path)
 
     def test_english_pieces_in_order(self):
         rows = self.db.execute("SELECT book_id, chapter, verse, text FROM bsb_words ORDER BY id").fetchall()
-        self.assertEqual([r[3] for r in rows], ["For", "God", "so", "loved", "the", "world",
+        self.assertEqual([r[3] for r in rows], ["In the beginning", "God",
+                                                 "For", "God", "so", "loved", "the", "world",
                                                  "[Joseph] was unwilling", "to disgrace her publicly"])
-        self.assertEqual(rows[0][:3], (4, 3, 16))
+        self.assertEqual(rows[0][:3], (1, 1, 1))
+        self.assertEqual(rows[2][:3], (43, 3, 16))
 
     def test_links_both_ways(self):
         def greek_for(text):
             return self.db.execute("""SELECT w.greek, l.merged FROM bsb_words b
                                       JOIN bsb_links l ON l.bsb_id = b.id JOIN words w ON w.id = l.word_id
                                       WHERE b.text = ? ORDER BY w.id""", (text,)).fetchall()
-        self.assertEqual(greek_for("God"), [("θεὸς", 0)])
+        self.assertEqual(greek_for("God"), [("אֱלֹהִ֑ים", 0), ("θεὸς", 0)])
+        self.assertEqual(greek_for("In the beginning"), [("בְּ/רֵאשִׁ֖ית", 0)])
         self.assertEqual(greek_for("[Joseph] was unwilling"), [("μὴ", 1), ("θέλων", 0)])
         english = self.db.execute("SELECT b.text FROM bsb_links l JOIN bsb_words b ON b.id = l.bsb_id "
                                   "WHERE l.word_id = ?", (self.ids["κόσμον,"],)).fetchall()
@@ -274,16 +317,18 @@ class TablesTests(unittest.TestCase):
         self.assertEqual(untranslated, 0)
 
     def test_usage_counts(self):
-        usage = dict(self.db.execute("SELECT english, count FROM bsb_usage WHERE strongs = '2309'"))
+        usage = dict(self.db.execute("SELECT english, count FROM bsb_usage WHERE strongs = 'G2309'"))
         self.assertEqual(usage, {"was": 1, "unwilling": 1})     # '[Joseph]' left out
-        self.assertEqual(self.db.execute("SELECT count(*) FROM bsb_usage WHERE strongs = '3361'")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM bsb_usage WHERE strongs = 'G3361'")
                          .fetchone()[0], 0)                    # μὴ is folded in, not its own English
+        usage = dict(self.db.execute("SELECT english, count FROM bsb_usage WHERE strongs = 'H430'"))
+        self.assertEqual(usage, {"god": 1})
 
     def test_meta_and_summary(self):
         meta = dict(self.db.execute("SELECT key, value FROM meta"))
         self.assertIn("public domain", meta["bsb_attribution"].lower())
         self.assertTrue(meta["bsb_source"].startswith("bsb_tables.tsv, sha256 "))
-        self.assertIn("11 of 11 Greek words linked", self.summary)
+        self.assertIn("13 of 13 original words linked", self.summary)
 
     def test_unknown_book_refused(self):
         db = sqlite3.connect(":memory:")
@@ -301,7 +346,7 @@ REAL_DB = GREEK / "data" / "nt.sqlite"
 
 @unittest.skipUnless(REAL_TSV.exists() and REAL_DB.exists(), "needs bsb_tables.tsv and nt.sqlite")
 class RealDataTests(unittest.TestCase):
-    """The whole New Testament (a few seconds)."""
+    """The whole Bible (half a minute or so)."""
 
     @classmethod
     def setUpClass(cls):
@@ -314,8 +359,20 @@ class RealDataTests(unittest.TestCase):
 
     def test_nearly_every_word_linked(self):
         total = sum(len(w) for w in self.bsb.values())
-        self.assertGreater(total, 138000)
+        self.assertGreater(total, 440000)
+        # (most of the few left are spelled one way in the BSB's Hebrew and
+        # the other in STEPBible's: the written text or the scribes' reading)
         self.assertLess(self.stats["not matched"] / total, 0.001)
+
+    def test_old_testament(self):
+        self.assertEqual(pb.text_of(pb.chunks(self.bsb[("Genesis", 1, 1)])),
+                         "In the beginning God created the heavens and the earth.")
+        # A psalm's title is in verse 1 in the BSB, without the verse number it prints
+        self.assertEqual(pb.text_of(pb.chunks(self.bsb[("Psalms", 23, 1)])),
+                         "A Psalm of David. The LORD is my shepherd; I shall not want.")
+        # and in verse 0 in STEPBible: linked from the verse next to it
+        words = self.bsb[("Psalms", 3, 1)]
+        self.assertEqual(len(self.links[("Psalms", 3, 1)]), len(words))
 
     def test_famous_verses(self):
         self.assertEqual(pb.text_of(pb.chunks(self.bsb[("John", 3, 16)])),

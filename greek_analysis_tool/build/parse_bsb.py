@@ -1,13 +1,16 @@
-"""Read the Berean Standard Bible's translation tables and link its English to the Greek words.
+"""Read the Berean Standard Bible's translation tables and link its English to the
+Hebrew and Greek words.
 
 Data: BSB translation tables (bsb_tables.tsv), https://berean.bible/downloads.htm
       Public domain: dedicated April 30, 2023 (https://berean.bible/terms.htm).
 
-The tables have one row per Hebrew or Greek word, in the original word order,
-with the BSB English that translates it and that English's place in the BSB
-("BSB Sort"). Read in English order, the rows give the BSB text, and each piece
-of English knows which Greek word it came from. Some rows hold markers instead
-of English:
+The tables have one row per Hebrew, Aramaic or Greek word, in the original
+word order ("Heb Sort" / "Greek Sort"), with the BSB English that translates
+it and that English's place in the BSB ("BSB Sort"). Read in English order,
+the rows give the BSB text, and each piece of English knows which original
+word it came from. (Below, "Greek" often stands for any original word: the
+names come from when only the New Testament was read.) Some rows hold markers
+instead of English:
 
   -        the word isn't translated (often "the")
   vvv      its meaning is part of the next word's English
@@ -19,8 +22,10 @@ English the translators supplied is in [brackets]; words implied by the grammar
 are in {braces}. Both marks are kept in the stored text, so a screen can show
 them differently.
 
-The Greek words are matched to the STEPBible (TAGNT) words in nt.sqlite by
-spelling first, then by Strong's number. See add_bsb_tables().
+The original words are matched to the STEPBible words (TAHOT, TAGNT) in
+nt.sqlite by spelling first, then by Strong's number. See add_bsb_tables().
+Psalm titles are part of verse 1 in the BSB and verse 0 in TAHOT: the
+matching looks in the verses either side, so they're linked too.
 
 As a script, prints how well the matching went:
   python parse_bsb.py [path/to/bsb_tables.tsv] [path/to/nt.sqlite]
@@ -39,37 +44,51 @@ SOURCE_FILE = Path(__file__).parent / "source" / "bsb_tables.tsv"
 
 ATTRIBUTION = ("English text and word links: Berean Standard Bible (BSB) translation tables, "
                "https://berean.bible. Public domain (dedicated April 30, 2023).")
-CHANGES = ("Changes from the BSB tables: only the New Testament is used. Rows without English "
-           "('-', 'vvv', '. . .') were folded into the neighbouring words, with their punctuation. "
-           "Each Greek word was linked to the matching STEPBible word by its spelling, or else its "
-           "Strong's number. No English was edited.")
+CHANGES = ("Changes from the BSB tables: rows without English ('-', 'vvv', '. . .') were folded "
+           "into the neighbouring words, with their punctuation, and the verse numbers printed "
+           "after psalm titles were left out. Each Hebrew, Aramaic and Greek word was linked to "
+           "the matching STEPBible word by its spelling, or else its Strong's number. No English "
+           "was edited.")
 
 # Columns of bsb_tables.tsv (its header row names them)
-GREEK_SORT, BSB_SORT, LANGUAGE, GREEK = 1, 2, 4, 5
-STRONGS, VERSE_ID, HEADING, PARA = 11, 12, 13, 15
+HEB_SORT, GREEK_SORT, BSB_SORT, LANGUAGE, GREEK = 0, 1, 2, 4, 5
+STRONGS_HEB, STRONGS, VERSE_ID, HEADING, PARA = 10, 11, 12, 13, 15
+# Each language: its word order column, its Strong's column, and the letter
+# its Strong's numbers get
+LANGUAGES = {"Hebrew": (HEB_SORT, STRONGS_HEB, "H"), "Aramaic": (HEB_SORT, STRONGS_HEB, "H"),
+             "Greek": (GREEK_SORT, STRONGS, "G")}
+BOOK_NAMES = {"Psalm": "Psalms"}      # the BSB's names that the database spells otherwise
 BEGIN_QUOTE, ENGLISH, PUNCT, END_QUOTE, END_TEXT = 17, 18, 19, 20, 22
 N_COLUMNS = 23
 EDGE_OPEN = re.compile(r"^([(“]+)\s*")      # '( which' -> '(' goes before the English
 EDGE_CLOSE = re.compile(r"\s*([)”]+)$")     # 'understand)' -> ')' goes after it
 
 UNTRANSLATED, MERGED = "-", ("vvv", ". . .")
+PARAGRAPH_MARK = re.compile(r"׃\s*[פס]$")
 REF = re.compile(r"^(.+) (\d+):(\d+)$")
 TAG = re.compile(r"<[^>]*>")
+# The verse number the BSB prints after a psalm's title ('<span class=|reftext|>
+# <a href=|#|><b>1</b></a></span>'): a screen shows its own verse numbers
+REFTEXT = re.compile(r"<span class=\|reftext\|>.*?</span>")
 OPENING = "([“‘"
 DASHES = ("—", "–")        # closed up against the words on both sides, as the BSB prints them
 # No English left once the markers are taken out: a marker row
 MARKERS = re.compile(r"(?<!\S)(?:-|vvv|\. \. \.)(?!\S)")
 
 
+FINAL_LETTERS = str.maketrans("ςךםןףץ", "σכמנפצ")
+
+
 def plain(s):
-    """Greek letters only, lowercase, no accents; final sigma folded. 'Ἀλλ’' -> 'αλλ'."""
+    """Letters only, lowercase, no accents or Hebrew vowels; final letters
+    folded. 'Ἀλλ’' -> 'αλλ', 'בְּנֽוֹ׃' -> 'בנו'."""
     s = unicodedata.normalize("NFD", s)
     s = "".join(c for c in s if unicodedata.category(c)[0] in "LN")
-    return unicodedata.normalize("NFC", s).lower().replace("ς", "σ")
+    return unicodedata.normalize("NFC", s).lower().translate(FINAL_LETTERS)
 
 
 def _clean(s):
-    return " ".join(TAG.sub(" ", s.replace("|", '"')).split())
+    return " ".join(TAG.sub(" ", REFTEXT.sub("", s).replace("|", '"')).split())
 
 
 def _punct(s):
@@ -77,6 +96,7 @@ def _punct(s):
     supplied). '...' keeps a space before it if it had one; anything else is
     glued to the word (' ,' -> ','; ' —' -> '—': the BSB closes up its dashes,
     and text_of leaves out the space after one)."""
+    s = REFTEXT.sub("", s)
     text = " ".join(TAG.sub("", s).split()).replace("[", "").replace("]", "")   # '’</span>?' -> '’?'
     text = re.sub(r"\s+\)", ")", text)                                          # '. )' -> '.)'
     text = re.sub(r"\s+([—–])", r"\1", text)                                    # ') —' -> ')—'
@@ -101,11 +121,11 @@ def _english(cell):
 
 @dataclass
 class BsbWord:
-    """One Greek word of the BSB tables."""
-    greek_sort: int
-    bsb_sort: int
-    greek: str
-    strongs: str
+    """One original (Hebrew, Aramaic or Greek) word of the BSB tables."""
+    greek_sort: float        # its place in the original text ("Heb Sort" or "Greek Sort")
+    bsb_sort: float
+    greek: str               # the word itself
+    strongs: str             # "H430", "G26", or ""
     english: str             # as in the tables, markers included
     before: str = ""         # opening quote or bracket, glued to the front
     after: str = ""          # punctuation and closing quotes, glued to the end
@@ -115,7 +135,8 @@ class BsbWord:
     key: str = field(init=False)
 
     def __post_init__(self):
-        self.key = plain(self.greek)
+        # (A Hebrew word can end with the paragraph mark after a verse: 'לָהֶֽם׃ס')
+        self.key = plain(PARAGRAPH_MARK.sub("", self.greek))
 
 
 @dataclass
@@ -152,7 +173,7 @@ def paragraph_style(par):
 
 
 def read_bsb(path=SOURCE_FILE):
-    """{(book name, chapter, verse): [BsbWord in Greek order]} for the New Testament."""
+    """{(book name, chapter, verse): [BsbWord in the original order]}, the whole Bible."""
     verses = defaultdict(list)
     ref = None
     with open(path, encoding="utf-8", newline="") as f:
@@ -162,13 +183,17 @@ def read_bsb(path=SOURCE_FILE):
             r += [""] * (N_COLUMNS - len(r))
             if r[VERSE_ID].strip():
                 m = REF.match(r[VERSE_ID].strip())
-                ref = (m.group(1), int(m.group(2)), int(m.group(3))) if m else None
-            if r[LANGUAGE] != "Greek" or not r[GREEK].strip() or ref is None:
-                continue                               # Hebrew, Aramaic, or a spacer row
+                ref = (BOOK_NAMES.get(m.group(1), m.group(1)), int(m.group(2)),
+                       int(m.group(3))) if m else None
+            if r[LANGUAGE] not in LANGUAGES or not r[GREEK].strip() or ref is None:
+                continue                               # a spacer row
+            sort, strongs, letter = LANGUAGES[r[LANGUAGE]]
             opening, english, closing = _english(r[ENGLISH])
             verses[ref].append(BsbWord(
-                greek_sort=int(r[GREEK_SORT]), bsb_sort=int(r[BSB_SORT]),
-                greek=r[GREEK].strip(), strongs=r[STRONGS].strip(), english=english,
+                greek_sort=float(r[sort]), bsb_sort=float(r[BSB_SORT]),   # "8132.5" happens
+                greek=r[GREEK].strip(),
+                strongs=letter + r[strongs].strip() if r[strongs].strip() else "",
+                english=english,
                 before=_punct(r[BEGIN_QUOTE]).strip() + opening,
                 # punctuation, then closing quotes; 'End text' holds more of them
                 after=closing + _punct(r[PUNCT]) + _punct(r[END_QUOTE]) + _punct(r[END_TEXT]),
@@ -455,7 +480,7 @@ def add_bsb_tables(db, path=SOURCE_FILE):
         ("bsb_source", f"bsb_tables.tsv, sha256 {digest}")])
     total = sum(len(w) for w in bsb.values())
     matched = total - stats["not matched"]
-    return (f"BSB: {len(rows)} pieces of English in {len(bsb)} verses; {matched} of {total} Greek "
+    return (f"BSB: {len(rows)} pieces of English in {len(bsb)} verses; {matched} of {total} original "
             f"words linked ({matched / total:.2%}), {stats['not matched, translated']} translated "
             f"ones not")
 

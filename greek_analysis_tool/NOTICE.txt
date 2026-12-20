@@ -1,26 +1,34 @@
-Greek Analysis Tool - data notice
+Greek Analysis Tool (Word Analysis in the Qt version) - data notice
 
-The Greek text, English translations, Strong's numbers, glosses and grammar in this
-program come from STEP Bible (www.STEPBible.org):
+The Hebrew and Greek text, English translations, Strong's numbers, glosses and
+grammar in this program come from STEP Bible (www.STEPBible.org):
 
-  Translators Amalgamated Greek NT (TAGNT) and Translators Expansion of Greek
-  Morphology Codes (TEGMC), by Tyndale House, Cambridge and STEPBible.org.
+  Translators Amalgamated Hebrew OT (TAHOT) with Translators Expansion of Hebrew
+  Morphology Codes (TEHMC), and Translators Amalgamated Greek NT (TAGNT) with
+  Translators Expansion of Greek Morphology Codes (TEGMC), by Tyndale House,
+  Cambridge and STEPBible.org.
   Licensed under Creative Commons Attribution 4.0 (CC BY 4.0).
   Source: https://github.com/STEPBible/STEPBible-Data
 
 Changes from the source: the data was reformatted into a database; grammar codes
-were expanded into words using TEGMC; Strong's numbers were simplified (the full
-disambiguated numbers are kept in the "dstrong" column); accent-free search columns
-were added. No words, translations or tags were edited.
+were expanded into words using TEHMC and TEGMC; Strong's numbers were simplified
+to the word's root, with H or G before it (the full disambiguated tags are kept
+in the "dstrong" column); accent- and vowel-free search columns were added. In
+the Old Testament, the "/" and "\" that split each word into its parts were taken
+out of the Hebrew and its transliteration (the English and grammar keep them),
+the paragraph marks פ and ס were left out, and words are numbered from 1 in each
+English verse. On screen, the Hebrew cantillation marks (accents) are not shown.
+No words, translations or tags were edited.
 
 If the database was built with them, the English text of the Berean Standard Bible
-and its links to the Greek words come from:
+and its links to the Hebrew and Greek words come from:
 
   Berean Standard Bible (BSB) translation tables, https://berean.bible
   Public domain: dedicated to the public domain on April 30, 2023
   (https://berean.bible/terms.htm).
 
-Changes from the source: only the New Testament is used. Rows without English
-('-', 'vvv', '. . .') were folded into the neighbouring words, with their
-punctuation. Each Greek word was linked to the matching STEPBible word by its
-spelling, or else its Strong's number. No English was edited.
+Changes from the source: rows without English ('-', 'vvv', '. . .') were folded
+into the neighbouring words, with their punctuation, and the verse numbers
+printed after psalm titles were left out. Each Hebrew, Aramaic and Greek word
+was linked to the matching STEPBible word by its spelling, or else its Strong's
+number. No English was edited.

@@ -68,7 +68,8 @@ def iter_words(morph, files=None, book=None):
             lex = [p.partition("=") for p in cols[4].split(" + ")]
             yield {
                 "book": code, "chapter": int(ch), "verse": int(vs), "word_num": int(num),
-                "strongs": "+".join(re.sub(r"G0*(\d+).*", r"\1", p[0].strip()) for p in parts),
+                # "G26"; a compound word "G1473+G2532"
+                "strongs": "+".join(re.sub(r"G0*(\d+).*", r"G\1", p[0].strip()) for p in parts),
                 "strongs_gloss": " + ".join(p[2].strip() for p in lex),
                 "translit": translit,
                 "greek": greek,
