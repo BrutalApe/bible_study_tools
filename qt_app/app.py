@@ -19,8 +19,8 @@ import base64
 
 from PySide6.QtCore import QByteArray, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QTabWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QMenu, QTabWidget,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from qt_app import themes
 from qt_app.widgets import show_error
@@ -271,7 +271,8 @@ class MainWindow(QMainWindow):
     def current_panel(self):
         """The tool the keyboard is in, else the one last used."""
         if self.tabs_only:
-            return self.tabs.currentWidget()
+            panel = self.tabs.currentWidget()
+            return panel if isinstance(panel, ToolWidget) else None
         widget = QApplication.focusWidget()
         while widget is not None:
             if isinstance(widget, ToolWidget):
@@ -288,7 +289,7 @@ class MainWindow(QMainWindow):
 
     def _tab_changed(self, index):
         panel = self.tabs.widget(index)
-        if panel is not None:
+        if isinstance(panel, ToolWidget):          # not Setup's tab
             panel.on_show()
 
     # ---- saving and restoring the arrangement ------------------------------
@@ -382,8 +383,7 @@ class MainWindow(QMainWindow):
     # ---- menus ---------------------------------------------------------------
 
     def _build_menu(self):
-        bar = self.menuBar()
-        tools = bar.addMenu("&Tools")
+        tools = QMenu("&Tools", self)
         for tool in self.tools:
             act = tools.addAction(tool.title)
             act.triggered.connect(lambda _c=False, t=tool: self.show_tool(t))
@@ -395,7 +395,7 @@ class MainWindow(QMainWindow):
             tools.addSeparator()
         tools.addAction("Exit").triggered.connect(self.close)
 
-        window = bar.addMenu("&Window")
+        window = QMenu("&Window", self)
         if not self.tabs_only:
             window.addAction("Move this tool to its own window").triggered.connect(
                 lambda: self.float_tool())
@@ -405,8 +405,9 @@ class MainWindow(QMainWindow):
         close.setShortcut(QKeySequence("Ctrl+W"))
         close.triggered.connect(lambda: self.close_tool())
         window.addAction(close)
+        self.addAction(close)               # its shortcut works with the menus hidden too
 
-        theme = bar.addMenu("T&heme")
+        theme = QMenu("T&heme", self)
         self._theme_actions = QActionGroup(self)
         for name in themes.THEME_NAMES:
             act = theme.addAction(name)
@@ -414,6 +415,22 @@ class MainWindow(QMainWindow):
             act.setChecked(name == themes.current_name())
             act.triggered.connect(lambda _c=False, n=name: self.set_theme(n))
             self._theme_actions.addAction(act)
+
+        if self.tabs_only:
+            # A phone shows no menu bar: the menus are on a Menu button at the
+            # end of the row of tabs instead
+            self.menuBar().hide()
+            menu = QMenu(self)
+            for sub in (tools, window, theme):
+                menu.addMenu(sub)
+            self.menu_button = QToolButton()
+            self.menu_button.setText("Menu")
+            self.menu_button.setMenu(menu)
+            self.menu_button.setPopupMode(QToolButton.InstantPopup)
+            self.tabs.setCornerWidget(self.menu_button, Qt.TopRightCorner)
+        else:
+            for sub in (tools, window, theme):
+                self.menuBar().addMenu(sub)
 
     # ---- closing ---------------------------------------------------------------
 

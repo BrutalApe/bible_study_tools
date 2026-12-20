@@ -84,14 +84,12 @@ class SetupWindow:
         self.key_buttons = button_row(box, [("Save key", self.save_key),
                                             ("Test key", self.test_key),
                                             ("Remove key", self.remove_key)])
-        label(box, "The key is saved in your Windows user settings (like the setx "
-                   "command), never in this folder. Testing uses one API.Bible request.",
-              wrap=540)
-        label(box, "To see the saved key, open a new PowerShell or Command Prompt "
-                   "window and run one of these:", wrap=540)
-        ttk.Label(box, text="PowerShell:      $env:APIBIBLE_KEY\n"
-                            "Command Prompt:  echo %APIBIBLE_KEY%",
-                  font=themes.code_font(), justify="left").pack(anchor="w", padx=(12, 0))
+        paragraphs, commands = checks.key_help()       # this system's own
+        for text in paragraphs:
+            label(box, text, wrap=540)
+        if commands:
+            ttk.Label(box, text=commands, font=themes.code_font(),
+                      justify="left").pack(anchor="w", padx=(12, 0))
 
         # 3. The folder
         box = group(page, "3. This folder", fill="x", pady=(0, 10))
@@ -138,7 +136,8 @@ class SetupWindow:
         self._show(self.key_status, self.key_label, bool(key),
                    f"Saved ({checks.mask(key)}). NASB95 is available." if key else
                    "Not set. NASB95 isn't available; ASV works without a key.")
-        self._enable(self.key_buttons["Remove key"], bool(key))
+        self._enable(self.key_buttons["Save key"], checks.KEY_SAVED_BY_PROGRAM)
+        self._enable(self.key_buttons["Remove key"], bool(key) and checks.KEY_SAVED_BY_PROGRAM)
         self._show(self.folder_status, self.folder_label, *checks.folder_writable())
 
     @staticmethod
@@ -233,7 +232,8 @@ class SetupWindow:
             self._enable(self.key_buttons["Test key"], True)
             self._show(self.key_status, self.key_label, True,
                        f"The key works: API.Bible has {name} on your plan."
-                       + ("" if checks.api_key() else " Click Save key to keep it."))
+                       + ("" if checks.api_key() or not checks.KEY_SAVED_BY_PROGRAM
+                          else " Click Save key to keep it."))
 
         def failed(error):
             self._enable(self.key_buttons["Test key"], True)

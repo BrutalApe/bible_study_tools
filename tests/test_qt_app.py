@@ -183,8 +183,54 @@ class QtTests(unittest.TestCase):
         pump()
         self.assertTrue(window.isVisible())
         self.assertIn("Not installed", window.db_status.text())
-        window.close()
+        self.assertTrue(window.db_status.text().startswith("× "))   # a sign every font has
+        window.done()
+        pump()
+        self.assertFalse(window.container.isVisible())
         self.assertTrue(app.settings.get(checks.SETTING_DONE))
+
+    def test_on_a_phone_setup_is_a_tab_that_fits_the_screen(self):
+        app = self.start(database=False, tabs_only=True)
+        app.resize(411, 860)                            # a phone's width
+        page = bible_study_qt.open_setup(app, first_time=True)
+        pump(0.1)
+        self.assertIs(app.tabs.currentWidget(), page.container)
+        self.assertEqual(app.tabs.tabText(app.tabs.currentIndex()), "Setup")
+        self.assertIn("Menu > Tools > Setup...", page.findChild(type(page.db_status)).text())
+        self.assertLessEqual(page.width(), page.container.viewport().width())
+        self.assertLessEqual(page.minimumSizeHint().width(), 411)
+        self.assertIsNone(app.current_panel())          # Ctrl+W leaves it alone
+        self.assertIs(bible_study_qt.open_setup(app), page)         # only one
+        page.done()
+        pump()
+        self.assertEqual(app.tabs.indexOf(page.container), -1)
+        self.assertTrue(app.settings.get(checks.SETTING_DONE))
+
+    def test_on_a_phone_the_menus_are_on_a_menu_button(self):
+        app = self.start(tabs_only=True)
+        self.assertFalse(app.menuBar().isVisible())
+        menus = [a.text() for a in app.menu_button.menu().actions()]
+        self.assertEqual(menus, ["&Tools", "&Window", "T&heme"])
+        tools = app.menu_button.menu().actions()[0].menu()
+        dict((a.text(), a) for a in tools.actions())["Highlights"].trigger()
+        self.assertIs(app.tabs.currentWidget(), app.panels[bible_study_qt.HighlightsPanel])
+
+    def test_the_key_text_suits_the_system(self):
+        for windows, android, says, saves in (
+                (True, False, "PowerShell", True),
+                (False, True, "On Android", False),
+                (False, False, "~/.profile", False)):
+            with self.subTest(windows=windows, android=android), \
+                    mock.patch.object(checks, "KEY_SAVED_BY_PROGRAM", windows), \
+                    mock.patch.object(checks, "on_android", lambda: android):
+                paragraphs, commands = checks.key_help()
+                self.assertIn(says, " ".join(paragraphs) + (commands or ""))
+                if not windows:
+                    self.assertNotIn("Windows", " ".join(paragraphs))
+                app = self.start(database=False)
+                page = app.open_setup()
+                self.assertEqual(page.key_buttons["Save key"].isEnabled(), saves)
+                page.done()
 
     # ---- the Reader --------------------------------------------------------------------
 

@@ -175,6 +175,36 @@ def build_database():
 # The API.Bible key
 # --------------------------------------------------------------------------
 
+# Only Windows has a place this program can save the key for later (the
+# user's environment variables); elsewhere it comes from APIBIBLE_KEY.
+KEY_SAVED_BY_PROGRAM = sys.platform == "win32"
+
+
+def on_android():
+    """Python 3.13+ says "android"; older builds (Pydroid 3, Termux) say
+    "linux" but have this function."""
+    return sys.platform == "android" or hasattr(sys, "getandroidapilevel")
+
+
+def key_help():
+    """What Setup says about where the key is kept on this system: a list of
+    paragraphs, and lines of commands to show (or None)."""
+    if KEY_SAVED_BY_PROGRAM:
+        return (["The key is saved in your Windows user settings (like the setx command), "
+                 "never in this folder. Testing uses one API.Bible request.",
+                 "To see the saved key, open a new PowerShell or Command Prompt window "
+                 "and run one of these:"],
+                "PowerShell:      $env:APIBIBLE_KEY\nCommand Prompt:  echo %APIBIBLE_KEY%")
+    if on_android():
+        return (["On Android the key can't be saved yet, so NASB95 isn't available here. "
+                 "Test key checks a pasted key with one API.Bible request."], None)
+    return (["On this system Setup can't save the key. To use NASB95, set the "
+             f"{KEY_NAME} environment variable before starting the program, for "
+             "example with this line in ~/.profile (then log out and in again). "
+             "Test key checks a pasted key with one API.Bible request."],
+            f"export {KEY_NAME}=your-key")
+
+
 def _saved_key():
     """The key saved in the user's Windows environment variables, which this
     program doesn't see in os.environ until it's restarted."""
