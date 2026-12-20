@@ -19,7 +19,7 @@ import base64
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QContextMenuEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QDockWidget, QMainWindow, QMenu, QTabWidget,
+from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QMainWindow, QMenu, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
 from qt_app import themes
@@ -181,6 +181,46 @@ class LongPress(QObject):
                 QContextMenuEvent.Mouse, QPoint(self.pos), QPoint(self.global_pos)))
 
 
+class BackKey(QObject):
+    """On a phone, Android's Back button closes whatever is open on top: a
+    menu, a list dropping down, or a dialog (as Cancel). With nothing open,
+    Back isn't taken, so Android does what it always does (the app goes to
+    the background, as it is). Qt's menus close on Escape, not Back."""
+
+    def __init__(self, qapp):
+        super().__init__(qapp)
+        self.taken = False          # the press was used: so is its release
+        qapp.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind not in (QEvent.KeyPress, QEvent.KeyRelease) or event.key() != Qt.Key_Back:
+            return False
+        if kind == QEvent.KeyRelease:
+            taken, self.taken = self.taken, False
+            return taken
+        if event.isAutoRepeat():
+            return self.taken
+        self.taken = self.close_top()
+        return self.taken
+
+    @staticmethod
+    def close_top():
+        """Close the menu or dialog on top. True if there was one."""
+        popup = QApplication.activePopupWidget()
+        if popup is not None:
+            popup.close()
+            return True
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            if isinstance(modal, QDialog):
+                modal.reject()
+            else:
+                modal.close()
+            return True
+        return False
+
+
 class MainWindow(QMainWindow):
     """The main window: a tab per open tool, a Tools menu to open more, and
     the services the tools share."""
@@ -210,6 +250,8 @@ class MainWindow(QMainWindow):
             qapp = QApplication.instance()
             if not hasattr(qapp, "long_press"):
                 qapp.long_press = LongPress(qapp)
+            if not hasattr(qapp, "back_key"):
+                qapp.back_key = BackKey(qapp)
             self.setStyleSheet(TOUCH_STYLE)
             self.tabs = QTabWidget()
             self.tabs.setDocumentMode(True)

@@ -230,6 +230,38 @@ class QtTests(unittest.TestCase):
         dict((a.text(), a) for a in actions)["Highlights"].trigger()
         self.assertIs(app.tabs.currentWidget(), app.panels[bible_study_qt.HighlightsPanel])
 
+    def test_on_a_phone_back_closes_the_menu_or_dialog_on_top(self):
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QDialog
+        app = self.start(tabs_only=True)
+        back_key = QAPP.back_key
+
+        def back(widget):
+            """Press and release Back on widget: True if each was taken."""
+            taken = []
+            for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+                event = QKeyEvent(kind, Qt.Key_Back, Qt.NoModifier)
+                taken.append(back_key.eventFilter(widget, event))
+            return taken
+
+        menu = app.menu_button.menu()                   # the Menu button's menu
+        menu.popup(app.menu_button.mapToGlobal(app.menu_button.rect().bottomLeft()))
+        self.assertTrue(pump(1, until=lambda: QApplication.activePopupWidget() is menu))
+        self.assertEqual(back(menu), [True, True])
+        self.assertFalse(menu.isVisible())
+        dialog = QDialog(app)                           # a dialog: Back is Cancel
+        dialog.setModal(True)
+        dialog.show()
+        self.assertTrue(pump(1, until=lambda: QApplication.activeModalWidget() is dialog))
+        self.assertEqual(back(dialog), [True, True])
+        self.assertEqual(dialog.result(), QDialog.Rejected)
+        self.assertFalse(dialog.isVisible())
+        # Nothing open: Back is left to Android (the app goes to the background)
+        pump(0.1)
+        self.assertEqual(back(app), [False, False])
+        self.assertTrue(app.isVisible())
+
     def test_on_a_phone_every_tool_fits_the_width(self):
         app = self.start(tabs_only=True)
         for tool in bible_study_qt.TOOLS:
