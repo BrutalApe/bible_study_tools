@@ -30,16 +30,19 @@ def swatch_icon(color, size=14):
     return QIcon(pixmap)
 
 
-# The step arrows, as text: U+FE0E asks for the plain symbol, which Android
-# would otherwise draw as a colored emoji
-PREV = "\u25c0\ufe0e Prev"
-NEXT = "Next \u25b6\ufe0e"
-
-
 def touch_screen():
     """Is this a phone (the window's tabs-only mode, which watches for press
     and hold)? Touch needs a few things done differently."""
     return getattr(QApplication.instance(), "long_press", None) is not None
+
+
+def step_texts():
+    """The Prev and Next buttons' texts. Android's fonts have no plain ◀ ▶,
+    so it draws them as colored emoji (even asked for text with U+FE0E):
+    there, ‹ › instead."""
+    if touch_screen():
+        return "\u2039 Prev", "Next \u203a"
+    return "\u25c0\ufe0e Prev", "Next \u25b6\ufe0e"
 
 
 def fill_menu(menu, items, open_sub=None):

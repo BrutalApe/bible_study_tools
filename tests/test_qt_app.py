@@ -260,6 +260,8 @@ class QtTests(unittest.TestCase):
         pump(0.8)
         self.assertIsNone(QApplication.activePopupWidget())
         QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, where + QPoint(0, 60))
+        # Plain arrows: Android draws ◀ ▶ as emoji
+        self.assertEqual((greek.prev.text(), greek.next.text()), ("\u2039 Prev", "Next \u203a"))
         # The hints say how
         self.assertIn("Press and hold", app.show_tool(bible_study_qt.ReaderPanel).detail.text())
         self.assertIn("Press and hold",
