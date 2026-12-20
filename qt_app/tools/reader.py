@@ -1,10 +1,13 @@
 """
 reader.py - the Reader: a chapter of the Berean Standard Bible (BSB) to read,
-with every piece of its English linked to the Greek words it translates.
+with every piece of its English linked to the Hebrew or Greek words it
+translates (Old or New Testament).
 
-  * click a word or phrase: the Greek words behind it are listed below the text
-  * double-click it (or press Enter): the Greek tool opens with them selected
-  * select words in the Greek tool: their English is marked here
+  * click a word or phrase: the Hebrew or Greek words behind it are listed
+    below the text
+  * double-click it (or press Enter): the Word Analysis tool opens with them
+    selected
+  * select words in Word Analysis: their English is marked here
   * right-click: actions on the verse (Add to notes, Highlight verse...)
   * Left / Right go from one piece of English to the next; Alt+Left /
     Alt+Right to the chapter before or after
@@ -28,7 +31,8 @@ from first_run import checks
 from first_run.checks import DATABASE_MESSAGE
 from qt_app import themes
 from qt_app.app import ToolWidget
-from qt_app.tools.greek import PHONE_COLUMNS, GreekPanel, database_problem_box
+from qt_app.tools.greek import (HEBREW_COLUMNS, PHONE_COLUMNS, GreekPanel, database_problem_box,
+                                hebrew_font)
 from qt_app.widgets import (add_rows, button_row, fit_columns, label, make_table, phone_columns,
                             popup_menu, set_rows, show_columns, shown_columns, step_texts,
                             touch_screen)
@@ -40,6 +44,9 @@ def mix(color_a, color_b, part_a):
     return QColor(round(a.red() * part_a + b.red() * (1 - part_a)),
                   round(a.green() * part_a + b.green() * (1 - part_a)),
                   round(a.blue() * part_a + b.blue() * (1 - part_a)))
+
+
+GREEK_BUTTON = "Open in Word Analysis"
 
 
 class ChapterText(QTextEdit):
@@ -134,7 +141,7 @@ class ReaderPanel(ToolWidget):
     def build(self):
         if not getattr(self, "_connected", False):
             self._connected = True
-            # After the Greek tool has forgotten the old database (it
+            # After Word Analysis has forgotten the old database (it
             # subscribed when the program started)
             self.listen(DATABASE_MESSAGE, self.rebuild)
             self.listen(WORDS_MESSAGE, self.greek_selected)
@@ -184,20 +191,21 @@ class ReaderPanel(ToolWidget):
         lay = QVBoxLayout(details)
         lay.setContentsMargins(0, 6, 0, 0)
         top = QHBoxLayout()
-        self.hint = core.PHONE_HINT if self.app.narrow else core.HINT
+        self.testament = db.testament(db.books[0][0])
+        self.hint = core.hint(self.testament, self.app.narrow)
         self.detail = label(self.hint)
         top.addWidget(self.detail, 1)
-        row, buttons = button_row([("Open in the Greek tool", lambda: self.open_in_greek())],
+        row, buttons = button_row([(GREEK_BUTTON, lambda: self.open_in_greek())],
                                   stretch=False)
-        self.btn_greek = buttons["Open in the Greek tool"]
+        self.btn_greek = buttons[GREEK_BUTTON]
         top.addWidget(row, 0, Qt.AlignTop)
         lay.addLayout(top)
-        self.details = make_table(core.detail_headings(), rows_shown=4)
+        self.details = make_table(core.detail_headings(self.testament), rows_shown=4)
         self.details.setMaximumHeight(self.details.minimumHeight())
-        if self.app.narrow:                 # the Greek tool's phone columns
+        if self.app.narrow:                 # the Word Analysis tool's phone columns
             keys = [key for key, _t, _l in core.DETAILS]
             phone_columns(self.details, [keys.index(k) for k in PHONE_COLUMNS],
-                          keys.index("english"), core.detail_headings())
+                          keys.index("english"), lambda: core.detail_headings(self.testament))
         lay.addWidget(self.details)
         self.box.addWidget(details)
 
@@ -250,6 +258,10 @@ class ReaderPanel(ToolWidget):
         back, on = words.can_step(self.db.books, laid.book_id, laid.number)
         self.prev.setEnabled(back)
         self.next.setEnabled(on)
+        if laid.testament != self.testament:        # Hebrew words below, or Greek
+            self.testament = laid.testament
+            self.hint = core.hint(self.testament, self.app.narrow)
+            self.details.setHorizontalHeaderLabels(core.detail_headings(self.testament))
 
         formats, base = self._formats()
         self.text.setFont(base)
@@ -331,7 +343,7 @@ class ReaderPanel(ToolWidget):
             if rows:
                 book, _bid, chapter, verse = rows[0][:4]
                 self.go(book, chapter, verse)
-                self.detail.setText(core.untranslated(rows[0]))
+                self.detail.setText(core.untranslated(rows[0], self.db.testament(rows[0][1])))
             return
         _piece, bid, chapter, _verse = pieces[0]
         self.go(self.db.books[bid - 1][1], chapter)
@@ -461,7 +473,7 @@ class ReaderPanel(ToolWidget):
         self._mark([p[0] for p in pieces if p[1:3] == (self.chapter.book_id, self.chapter.number)],
                    see=True)
 
-    # ---- the Greek words of the chosen piece -----------------------------------------
+    # ---- the Hebrew or Greek words of the chosen piece --------------------------------
 
     def _show_details(self, piece):
         self.detail_ids = []
@@ -474,24 +486,38 @@ class ReaderPanel(ToolWidget):
         verse, english, word_ids = self.chapter.pieces[piece]
         rows = self.db.words_by_id(word_ids)
         self.detail.setText(core.describe(
-            english, f"{self.chapter.book} {self.chapter.number}:{verse}", rows))
+            english, f"{self.chapter.book} {self.chapter.number}:{verse}", rows,
+            self.chapter.testament))
         shown = core.detail_rows(rows)
         warning = themes.current()["warning"]
         set_rows(self.details, [values for values, _na, _id in shown],
                  foregrounds=[None if na else warning for _v, na, _id in shown])
+        if self.chapter.testament == words.OT:      # Hebrew: to the right, larger
+            big = hebrew_font(self.details.font())
+            for c, (key, _t, _l) in enumerate(core.DETAILS):
+                if key in HEBREW_COLUMNS:
+                    for r in range(len(shown)):
+                        item = self.details.item(r, c)
+                        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                        item.setFont(big)
         self.detail_ids = [word_id for _v, _na, word_id in shown]
         self.btn_greek.setEnabled(bool(rows))
         self._fit_details([values for values, _na, _id in shown])
 
     def _fit_details(self, shown):
-        metrics = self.details.fontMetrics()
+        fonts = {}                          # Hebrew columns: measured in their larger font
+        if self.testament == words.OT:
+            fonts = {i: hebrew_font(self.details.font()) for i, (key, _t, _l)
+                     in enumerate(core.DETAILS) if key in HEBREW_COLUMNS}
         samples = []
         for i, (key, title, long) in enumerate(core.DETAILS):
-            texts = [core.HEADINGS.get(key, title) + "   "] + [v[i] for v in shown]
+            metrics = QFontMetricsF(fonts.get(i, self.details.font()))
+            heading = core.HEADINGS.get(key, words.heading(key, title, self.testament))
+            texts = [heading + "   "] + [v[i] for v in shown]
             if not self.app.narrow:         # a phone fits what's shown, to keep its width
                 texts.append(long)
             samples.append(max(texts, key=metrics.horizontalAdvance))
-        fit_columns(self.details, samples)
+        fit_columns(self.details, samples, fonts=fonts)
 
     def open_in_greek(self, word_ids=None):
         word_ids = word_ids or self.detail_ids
@@ -507,7 +533,7 @@ class ReaderPanel(ToolWidget):
         items = []
         if piece is not None and self.detail_ids:
             english = core.short(self.chapter.pieces[piece][1])
-            items += [(f"Open “{english}” in the Greek tool", lambda: self.open_in_greek()),
+            items += [(f"Open “{english}” in Word Analysis", lambda: self.open_in_greek()),
                       None]
         if self.text.textCursor().hasSelection():
             items += [("Copy", self.text.copy), None]
@@ -526,8 +552,9 @@ class ReaderPanel(ToolWidget):
         self.details.selectRow(index.row())
         word_id = self.detail_ids[index.row()]
         row = self.db.words_by_id([word_id])[0]
-        items = [(f"{row[4]} ({row[9]}, G{row[7]})", None), None,
-                 ("Open in the Greek tool", lambda: self.open_in_greek([word_id]))]
+        items = [(f"{words.shown_word(row[4])} ({words.shown_word(row[9])}, "
+                  f"{words.strongs_label(row[7])})", None), None,
+                 (GREEK_BUTTON, lambda: self.open_in_greek([word_id]))]
         items += self.app.actions_for(STRONGS_KIND, row[7], exclude=ReaderPanel)
         self._popup = popup_menu(self.details.viewport(), point, items)
 

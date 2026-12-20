@@ -22,7 +22,8 @@ try:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox, QToolButton
+    from PySide6.QtWidgets import (QApplication, QDockWidget, QLabel, QMessageBox,
+                                   QToolButton)
 except ImportError:              # no PySide6: the tkinter version's tests still run
     QApplication = None
 
@@ -37,6 +38,7 @@ from bible_core.references import KIND, make_reference                # noqa: E4
 from bible_core.words import WordDB                                   # noqa: E402
 from first_run import checks                                         # noqa: E402
 from test_bible_study import make_word_db                             # noqa: E402
+from test_bible_study import BERESHIT, ELOHIM, NELKHAH                 # noqa: E402
 from test_reader import ABRAAM, BIBLOS, EGAPESEN, add_bsb               # noqa: E402
 
 QAPP = None
@@ -247,7 +249,9 @@ class QtTests(unittest.TestCase):
         highlight = dict(app.actions_for(KIND, ref))["Highlight verse"]
         dict((label, f) for label, f, *_rest in highlight)["Yellow"]()
         greek = app.show_tool(GreekPanel)
+        greek.go("Matthew", 1)
         reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.go("Matthew", 1)
         reader.choose(2)
         highlights = app.show_tool(bible_study_qt.HighlightsPanel)
         tables = {"Greek": (greek, greek.table), "Reader": (reader, reader.details),
@@ -358,6 +362,7 @@ class QtTests(unittest.TestCase):
     def test_reader_lays_out_the_chapter(self):
         app = self.start()
         reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.go("Matthew", 1)
         text = reader.text.toPlainText()
         self.assertTrue(text.startswith("Matthew 1\nThe Genealogy of Jesus\n"))
         self.assertIn("This is the record of the genealogy.", text)
@@ -377,6 +382,7 @@ class QtTests(unittest.TestCase):
     def test_clicking_a_word_lists_its_greek(self):
         app = self.start()
         reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.go("Matthew", 1)
         pump(0.1)
         start, _end = reader.piece_span[2]          # "of the genealogy"
         cursor = reader.text.textCursor()
@@ -395,6 +401,7 @@ class QtTests(unittest.TestCase):
     def test_reader_and_greek_tool_follow_each_other(self):
         app = self.start()
         reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.go("Matthew", 1)
         reader.choose(1)
         reader.open_in_greek()
         greek = app.panels[GreekPanel]
@@ -418,6 +425,7 @@ class QtTests(unittest.TestCase):
     def test_greek_search_whole_nt(self):
         app = self.start()
         greek = app.show_tool(GreekPanel)
+        greek.go("John", 3)
         greek.whole.setChecked(True)
         greek.search.setText("G25")
         greek.refresh()
@@ -432,9 +440,115 @@ class QtTests(unittest.TestCase):
         self.assertFalse(greek.prev.isEnabled())
         greek.step(1)
         self.assertEqual((greek.book.currentText(), greek.chapter.currentText()),
-                         ("Matthew", "2"))
+                         ("Genesis", "2"))
+        greek.go("Malachi", 4)                  # on from the Old Testament into the New
+        greek.step(1)
+        self.assertEqual((greek.book.currentText(), greek.chapter.currentText()),
+                         ("Matthew", "1"))
+        self.assertEqual(greek.model.headerData(1, Qt.Horizontal), "Greek")
         greek.go("John", 3, 16)
         self.assertEqual(greek.model.rows[greek.selected_rows()[0]][3], 16)
+
+    # ---- the Old Testament ----------------------------------------------------------------
+
+    def test_reader_shows_the_hebrew_of_an_old_testament_word(self):
+        app = self.start()
+        reader = app.show_tool(bible_study_qt.ReaderPanel)
+        self.assertTrue(reader.text.toPlainText().startswith("Genesis 1\nThe Creation\n"))
+        self.assertIn("see the Hebrew behind it", reader.detail.text())
+        reader.choose(10)                               # "In the beginning"
+        self.assertIn("translates this Hebrew word", reader.detail.text())
+        self.assertEqual(reader.details.horizontalHeaderItem(1).text(), "Hebrew")
+        item = reader.details.item(0, 1)
+        self.assertEqual(item.text(), "בְּרֵאשִׁית")          # its vowels, but not its accent
+        self.assertTrue(item.textAlignment() & Qt.AlignRight)     # Hebrew: to the right
+        self.assertGreater(item.font().pointSizeF(), reader.details.font().pointSizeF())
+        self.assertEqual(reader.details.item(0, 4).text(), "H7225")
+        # Into the Word Analysis tool, which speaks of Hebrew here
+        reader.open_in_greek()
+        greek = app.panels[GreekPanel]
+        pump(0.2)
+        self.assertEqual(greek.title, "Word Analysis")
+        self.assertEqual((greek.book.currentText(), greek.chapter.currentText()), ("Genesis", "1"))
+        self.assertEqual([greek.model.rows[r][WordDB.ID] for r in greek.selected_rows()],
+                         [BERESHIT])
+        self.assertEqual(greek.model.headerData(1, Qt.Horizontal), "Hebrew")
+        self.assertIn("Leningrad Codex", greek.non_na.text())
+        self.assertIn("Leningrad Codex", greek.note.text())
+        self.assertEqual(greek.whole.text(), "Whole Old Testament")
+        self.assertEqual(greek.field.itemText(1), "Hebrew")
+        index = greek.model.index(0, 1)
+        self.assertTrue(greek.model.data(index, Qt.TextAlignmentRole) & Qt.AlignRight)
+        # Back in the New Testament, Greek again
+        greek.go("John", 3)
+        self.assertEqual(greek.model.headerData(1, Qt.Horizontal), "Greek")
+        self.assertEqual(greek.field.itemText(1), "Greek")
+        self.assertIn("Nestle-Aland", greek.non_na.text())
+        self.assertIsNone(greek.model.data(greek.model.index(0, 1), Qt.TextAlignmentRole))
+
+    def test_word_tool_searches_the_old_testament(self):
+        app = self.start()
+        greek = app.show_tool(GreekPanel)
+        greek.set_field("Greek")                        # the word itself: "Hebrew" here
+        greek.search.setText("אלהים")                   # no vowels needed
+        greek.refresh()
+        self.assertEqual([row[WordDB.ID] for row in greek.model.rows], [ELOHIM])
+        greek.set_field("Strong's number")
+        greek.whole.setChecked(True)
+        greek.search.setText("H430")
+        greek.refresh()
+        self.assertEqual(greek.model.rowCount(), 1)
+        self.assertIn("1 matches in the Old Testament", greek.status.text())
+        # A word only in the Septuagint is left out until asked for
+        greek.set_field("English")
+        greek.search.setText("let us go")
+        greek.refresh()
+        self.assertEqual(greek.model.rowCount(), 0)
+        greek.non_na.setChecked(True)
+        greek.refresh()
+        self.assertEqual([row[WordDB.ID] for row in greek.model.rows], [NELKHAH])
+        self.assertEqual(greek.save_state()["field"], "English")
+
+    def test_finding_a_hebrew_number_goes_to_the_old_testament(self):
+        app = self.start()
+        greek = app.show_tool(GreekPanel)
+        greek.go("John", 3)
+        GreekPanel.find_strongs(app, "H430")
+        self.assertEqual(greek.book.currentText(), "Genesis")
+        self.assertEqual([row[WordDB.ID] for row in greek.model.rows], [ELOHIM])
+        GreekPanel.find_strongs(app, "G25")
+        self.assertEqual(greek.model.rows[0][0], "John")
+
+    def test_reading_an_old_testament_word_from_the_word_tool(self):
+        app = self.start()
+        reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.go("John", 3)
+        bible_study_qt.ReaderPanel.show_word(app, NELKHAH)
+        self.assertEqual((reader.chapter.book, reader.chapter.number), ("Genesis", 4))
+        self.assertEqual(reader.chosen, 14)
+        self.assertEqual(reader.details.horizontalHeaderItem(1).text(), "Hebrew")
+
+    def test_on_a_phone_old_testament_tables_fit(self):
+        app = self.start(tabs_only=True)
+        app.resize(411, 860)
+        greek = app.show_tool(GreekPanel)
+        reader = app.show_tool(bible_study_qt.ReaderPanel)
+        reader.choose(10)
+        for panel, table in ((greek, greek.table), (reader, reader.details)):
+            with self.subTest(panel=panel.title):
+                app.show_tool(type(panel))
+                pump(0.1)
+                self.assertEqual(table.horizontalScrollBar().maximum(), 0)
+                self.assertLessEqual(panel.minimumSizeHint().width(), 400)
+
+    def test_older_database_asks_for_the_new_one(self):
+        make_word_db(self.db_path, old=True)
+        app = self.start(database=False)
+        greek = app.panels[GreekPanel]
+        self.assertIsNone(greek.table)
+        labels = [w.text() for w in greek.findChildren(QLabel)]
+        self.assertIn("The word database needs updating", labels)
+        self.assertFalse(checks.database_ok()[0])
 
     # ---- highlights, references and notes ---------------------------------------------------
 

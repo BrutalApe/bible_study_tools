@@ -1,12 +1,13 @@
 """
 setup.py - the Setup window. It opens by itself the first time the program
-starts (and whenever the Greek database is missing), and from Tools > Setup...
+starts (and whenever the word database is missing), and from Tools > Setup...
 The checks and the work are first_run/checks.py's. In the window's
 tabs-only mode (phones) it's a tab of its own that scrolls; otherwise it's
 a window.
 
 Three sections, each with a status line:
-  1. the Greek word database: download it, or build it from source files
+  1. the word database (Hebrew OT, Greek NT): download it, or build it from
+     source files
   2. the API.Bible key (optional, for NASB95): paste, save, test, remove
   3. whether this folder can be written to
 """
@@ -16,6 +17,7 @@ from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (QBoxLayout, QDialog, QGroupBox, QLabel, QLineEdit,
                                QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
+from bible_core.words import DOWNLOAD_SIZE
 from first_run import checks
 from qt_app.widgets import (ask_yes_no, button_row, label, run_in_background, set_style,
                             show_error)
@@ -78,16 +80,16 @@ class SetupPage(QWidget):
             page.addWidget(label("Welcome! Before you start, here are a few things to set up. "
                                  f"You can come back here any time from {where}"))
 
-        # 1. The Greek word database
-        box, lay = self._section(page, "1. Greek word database (needed by the Greek Analysis tool)")
+        # 1. The word database
+        box, lay = self._section(page, "1. Word database (needed by the Reader and the Word Analysis tool)")
         self.db_status = self._status(lay)
         buttons = [("Download", self.download)]
         if checks.sources_present():
-            lay.addWidget(label("Download it (about 10 MB), or build it from the STEPBible "
-                                "files in this copy (under a minute, no internet)."))
+            lay.addWidget(label(f"Download it ({DOWNLOAD_SIZE}), or build it from the STEPBible "
+                                "files in this copy (a minute or two, no internet)."))
             buttons.append(("Build from source files", self.build))
         else:
-            lay.addWidget(label("Download it (about 10 MB, one time only)."))
+            lay.addWidget(label(f"Download it ({DOWNLOAD_SIZE}, one time only)."))
         row, self.db_buttons = button_row(buttons + [("Cancel download",
                                                       self.cancel_download)])
         lay.addWidget(row)
@@ -224,7 +226,7 @@ class SetupPage(QWidget):
     def build(self):
         self.busy = "build"
         self._working()
-        self.db_status.setText("Building the database... this takes up to a minute.")
+        self.db_status.setText("Building the database... this takes a minute or two.")
         self.bar.setRange(0, 0)                 # moving to and fro: no end known
         run_in_background(self, checks.build_database, lambda _: self._installed(),
                           self._failed)

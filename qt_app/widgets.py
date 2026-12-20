@@ -16,7 +16,7 @@ and an optional third value, a dict: {"checked": True} for a ticked item,
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
                                QMenu, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QWidget)
@@ -202,13 +202,14 @@ def color_row(table, row, background=None):
             item.setData(Qt.BackgroundRole, QColor(background) if background else None)
 
 
-def fit_columns(table, samples, pad=24):
+def fit_columns(table, samples, pad=24, fonts=None):
     """Make each column as wide as its heading and its sample text (the
-    longest it shows), measured in the table's font."""
-    metrics = table.fontMetrics()
+    longest it shows), measured in the table's font, or for a column in
+    fonts ({column: QFont}), in that one."""
     header = table.horizontalHeader()
     head_metrics = header.fontMetrics()
     for c, sample in enumerate(samples):
+        metrics = QFontMetrics(fonts[c]) if fonts and c in fonts else table.fontMetrics()
         heading = table.horizontalHeaderItem(c).text() if table.horizontalHeaderItem(c) else ""
         width = max(metrics.horizontalAdvance(str(sample)),
                     head_metrics.horizontalAdvance(heading)) + pad
@@ -219,7 +220,8 @@ def phone_columns(table, shown, stretch, headings):
     """On a phone: show only the columns in shown (indexes), with the stretch
     column taking whatever width is left, so the table fits the screen without
     scrolling sideways. Press and hold a heading to turn the others on or off
-    (they may then need the sideways scroll). headings: every column's name."""
+    (they may then need the sideways scroll). headings: every column's name,
+    or a function that gives them (when they change: "Hebrew" or "Greek")."""
     header = table.horizontalHeader()
     header.setStretchLastSection(False)
     header.setSectionResizeMode(stretch, QHeaderView.Stretch)
@@ -236,7 +238,7 @@ def phone_columns(table, shown, stretch, headings):
 
     def menu(pos):
         items = [("Columns", None), None]
-        for c, heading in enumerate(headings):
+        for c, heading in enumerate(headings() if callable(headings) else headings):
             items.append((heading, lambda c=c: toggle(c),
                           {"checked": not header.isSectionHidden(c)}))
         table._columns_menu = popup_menu(header, pos, items)
