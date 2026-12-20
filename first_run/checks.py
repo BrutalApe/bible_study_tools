@@ -2,7 +2,9 @@
 checks.py - what the Setup window checks and does. No tkinter here, so every
 function can be tested on its own.
 
-The Greek word database (about 47 MB) isn't kept in git. It can be:
+The word database (about 136 MB: the Hebrew Old Testament and the Greek New
+Testament, with the Berean Standard Bible linked to them) isn't kept in git.
+It can be:
   * downloaded as a zip from the project's GitHub Release (DOWNLOAD below),
     checked against its SHA-256 checksum so a broken download is never used
   * built here from the STEPBible source files, in a copy that has them
@@ -22,14 +24,18 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from bible_core.words import open_read_only
+from bible_core.words import CONTENTS, open_read_only
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GREEK = os.path.join(ROOT, "greek_analysis_tool")
 DB_PATH = os.path.join(GREEK, "data", "nt.sqlite")
 BUILD_SCRIPT = os.path.join(GREEK, "build", "build_db.py")
 SOURCE_FILES = [os.path.join(GREEK, "build", "source", name) for name in
-                ("TAGNT_Mat-Jhn.txt", "TAGNT_Act-Rev.txt", "TEGMC.txt")]
+                ("TAHOT_Gen-Deu.txt", "TAHOT_Jos-Est.txt", "TAHOT_Job-Sng.txt",
+                 "TAHOT_Isa-Mal.txt", "TEHMC.txt",
+                 "TAGNT_Mat-Jhn.txt", "TAGNT_Act-Rev.txt", "TEGMC.txt")]
+BOOKS = 66              # what a complete database has
+MIN_WORDS = 400_000
 
 # Where to download the database, and what it must look like. Written by
 # make_release_zip.py; upload the zip it makes to a GitHub Release.
@@ -46,7 +52,7 @@ SETTING_TRANSLATION = "verse_referencer.translation"
 
 
 # --------------------------------------------------------------------------
-# The Greek word database
+# The word database
 # --------------------------------------------------------------------------
 
 def database_ok(path=None):
@@ -60,11 +66,14 @@ def database_ok(path=None):
         try:
             words = db.execute("SELECT COUNT(*) FROM words").fetchone()[0]
             books = db.execute("SELECT COUNT(*) FROM books").fetchone()[0]
+            contents = db.execute("SELECT value FROM meta WHERE key = 'contents'").fetchone()
         finally:
             db.close()
     except sqlite3.Error as e:
         return False, f"The file is there but can't be read ({e})."
-    if books != 27 or words < 100_000:
+    if contents is None or contents[0] != CONTENTS:
+        return False, "It's the older database, with the New Testament only."
+    if books != BOOKS or words < MIN_WORDS:
         return False, f"The file is incomplete ({books} books, {words:,} words)."
     return True, f"Installed ({words:,} words)."
 
@@ -150,11 +159,11 @@ def sources_present():
 
 
 def build_database():
-    """Build the database from the STEPBible source files (takes a few
-    seconds). Returns build_db.py's output. Raises DownloadError on failure."""
+    """Build the database from the STEPBible source files (takes about a
+    minute). Returns build_db.py's output. Raises DownloadError on failure."""
     if not sources_present():
-        raise DownloadError("The STEPBible source files aren't in "
-                            "greek_analysis_tool\\build\\source.")
+        raise DownloadError("The STEPBible source files (TAHOT, TEHMC, TAGNT, TEGMC) "
+                            "aren't all in greek_analysis_tool\\build\\source.")
     python = sys.executable
     if python.lower().endswith("pythonw.exe"):          # started with pyw
         python = python[:-len("pythonw.exe")] + "python.exe"

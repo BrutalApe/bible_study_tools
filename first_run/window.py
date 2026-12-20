@@ -1,9 +1,10 @@
 """
 window.py - the Setup window. It opens by itself the first time the program
-starts (and whenever the Greek database is missing), and from Tools > Setup...
+starts (and whenever the word database is missing), and from Tools > Setup...
 
 Three sections, each with a status line:
-  1. the Greek word database: download it, or build it from source files
+  1. the word database (Hebrew OT, Greek NT): download it, or build it from
+     source files
   2. the API.Bible key (optional, for NASB95): paste, save, test, remove
   3. whether this folder can be written to
 """
@@ -12,6 +13,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk
 
+from bible_core.words import DOWNLOAD_SIZE
 from toolkit import themes
 from toolkit.blocks import (ask_yes_no, button_row, group, label, labeled_entry,
                             run_in_background, show_error)
@@ -53,17 +55,17 @@ class SetupWindow:
             label(page, "Welcome! Before you start, here are a few things to set up. "
                         "You can come back here any time from Tools > Setup...", wrap=540)
 
-        # 1. The Greek word database
-        box = group(page, "1. Greek word database (needed by the Greek Analysis tool)",
+        # 1. The word database
+        box = group(page, "1. Word database (needed by the Reader and the Word Analysis tool)",
                     fill="x", pady=(8, 10))
         self.db_status, self.db_label = self._status(box)
         buttons = [("Download", self.download)]
         if checks.sources_present():     # only in a copy with the STEPBible files
-            label(box, "Download it (about 10 MB), or build it from the STEPBible "
-                       "files in this copy (under a minute, no internet).", wrap=540)
+            label(box, f"Download it ({DOWNLOAD_SIZE}), or build it from the STEPBible "
+                       "files in this copy (a minute or two, no internet).", wrap=540)
             buttons.append(("Build from source files", self.build))
         else:
-            label(box, "Download it (about 10 MB, one time only).", wrap=540)
+            label(box, f"Download it ({DOWNLOAD_SIZE}, one time only).", wrap=540)
         self.db_buttons = button_row(box, buttons + [("Cancel download",
                                                       self.cancel_download)])
         self.bar = ttk.Progressbar(box, length=540, mode="determinate")
@@ -175,7 +177,7 @@ class SetupWindow:
     def build(self):
         self.busy = "build"
         self._working()
-        self.db_status.set("Building the database... this takes up to a minute.")
+        self.db_status.set("Building the database... this takes a minute or two.")
         self.bar.configure(mode="indeterminate")
         self.bar.start(15)
         run_in_background(self.win, checks.build_database,
@@ -195,7 +197,7 @@ class SetupWindow:
         self._stop()
         self.bar.configure(value=100)
         self.refresh()
-        self.app.publish(DATABASE_MESSAGE)    # the Greek tool picks it up
+        self.app.publish(DATABASE_MESSAGE)    # the Reader and Word Analysis pick it up
 
     def _failed(self, error):
         cancelled = self.cancel

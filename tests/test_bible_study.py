@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bible_study                                                  # noqa: E402
 from bible_core import highlights as core_hl                         # noqa: E402
+from bible_core import words as core_words                          # noqa: E402
 from first_run import checks                                        # noqa: E402
 from first_run.window import DATABASE_MESSAGE, KEY_MESSAGE, open_setup  # noqa: E402
 from greek_analysis_tool import greek_analysis_tool as greek       # noqa: E402
@@ -44,58 +45,85 @@ from toolkit.hosting import Host                                    # noqa: E402
 from verse_referencer import bible_refs                             # noqa: E402
 from verse_referencer.panel import VerseReferencerPanel            # noqa: E402
 
+# Book ids in the database (Bible order: the Old Testament first)
+GENESIS, MATTHEW, JOHN = 1, 40, 43
+
 # A few real words, enough for every column: (book_id, chapter, verse,
 # word_num, greek, translit, english, strongs, gloss, lemma, grammar,
-# grammar_full, in_na)
+# grammar_full, in_na). The Greek ones first, so their ids are 1-8.
 WORDS = [
-    (1, 1, 1, 1, "Βίβλος", "Biblos", "[The] book", "976", "book", "βίβλος", "N-NSF",
+    (MATTHEW, 1, 1, 1, "Βίβλος", "Biblos", "[The] book", "G976", "book", "βίβλος", "N-NSF",
      "Noun, Nominative, Singular, Feminine", 1),
-    (1, 1, 1, 2, "γενέσεως", "geneseōs", "of [the] genealogy", "1078", "origin", "γένεσις",
+    (MATTHEW, 1, 1, 2, "γενέσεως", "geneseōs", "of [the] genealogy", "G1078", "origin", "γένεσις",
      "N-GSF", "Noun, Genitive, Singular, Feminine", 1),
-    (1, 1, 2, 1, "Ἀβραὰμ", "Abraam", "Abraham", "11", "Abraham", "Ἀβραάμ", "N-PRI",
+    (MATTHEW, 1, 2, 1, "Ἀβραὰμ", "Abraam", "Abraham", "G11", "Abraham", "Ἀβραάμ", "N-PRI",
      "Noun, Proper, Indeclinable", 1),
-    (4, 3, 16, 1, "Οὕτως", "Houtōs", "So", "3779", "thus", "οὕτω", "ADV", "Adverb", 1),
-    (4, 3, 16, 2, "γὰρ", "gar", "for", "1063", "for", "γάρ", "CONJ", "Conjunction", 1),
-    (4, 3, 16, 3, "ἠγάπησεν", "ēgapēsen", "loved", "25", "to love", "ἀγαπάω", "V-AAI-3S",
+    (JOHN, 3, 16, 1, "Οὕτως", "Houtōs", "So", "G3779", "thus", "οὕτω", "ADV", "Adverb", 1),
+    (JOHN, 3, 16, 2, "γὰρ", "gar", "for", "G1063", "for", "γάρ", "CONJ", "Conjunction", 1),
+    (JOHN, 3, 16, 3, "ἠγάπησεν", "ēgapēsen", "loved", "G25", "to love", "ἀγαπάω", "V-AAI-3S",
      "Verb, Aorist, Active, Indicative, 3rd, Singular", 1),
-    (4, 3, 16, 4, "μονογενῆ", "monogenē", "only begotten", "3439", "only", "μονογενής",
+    (JOHN, 3, 16, 4, "μονογενῆ", "monogenē", "only begotten", "G3439", "only", "μονογενής",
      "A-ASM", "Adjective, Accusative, Singular, Masculine", 1),
-    (4, 3, 16, 5, "αὐτοῦ", "autou", "of him", "846", "he/she/it/self", "αὐτός", "P-GSM",
+    (JOHN, 3, 16, 5, "αὐτοῦ", "autou", "of him", "G846", "he/she/it/self", "αὐτός", "P-GSM",
      "Personal pronoun, Genitive, Singular, Masculine", 0),
 ]
+# Hebrew words (ids 9-12): Genesis 1:1, and a word of Genesis 4:8 that's only
+# in the Septuagint
+HEBREW_WORDS = [
+    (GENESIS, 1, 1, 1, "בְּרֵאשִׁ֖ית", "be.re.Shit", "in/ beginning", "H7225", "beginning",
+     "רֵאשִׁית", "HR/Ncfsa", "Preposition / Noun - Common Feminine Singular Absolute", 1),
+    (GENESIS, 1, 1, 2, "בָּרָ֣א", "ba.Ra'", "he created", "H1254", "to create", "בָּרָא",
+     "HVqp3ms", "Verb - Qal Perfect Third Masculine Singular", 1),
+    (GENESIS, 1, 1, 3, "אֱלֹהִ֑ים", "'E.lo.Him", "God", "H430", "God", "אֱלֹהִים", "HNcmpa",
+     "Noun - Common Masculine Plural Absolute", 1),
+    (GENESIS, 4, 8, 5, "נֵלְכָה", "ne.le.khah", "let us go", "H1980", "to go", "הָלַךְ",
+     "HVqh1cp", "Verb - Qal Cohortative First Common Plural", 0),
+]
+BIBLOS, GENESEOS, ABRAAM, HOUTOS, GAR, EGAPESEN, MONOGENE, AUTOU = range(1, 9)
+BERESHIT, BARA, ELOHIM, NELKHAH = range(9, 13)
 
 
-def make_word_db(path):
+def make_word_db(path, old=False):
     """A small database with the real one's tables (build/build_db.py): all
-    27 books, a few words in Matthew 1 and John 3."""
-    nt = list(bible_refs.BOOK_INFO.items())[-27:]
+    66 books, a few words in Genesis 1 and 4, Matthew 1 and John 3.
+    old=True: shaped like the older, New Testament-only database (27 books,
+    Strong's numbers without their G), which the program no longer uses."""
+    books = list(bible_refs.BOOK_INFO.items())
     db = sqlite3.connect(path)
     db.executescript("""
         CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
-        CREATE TABLE books (id INTEGER PRIMARY KEY, code TEXT, name TEXT, chapters INTEGER);
+        CREATE TABLE books (id INTEGER PRIMARY KEY, code TEXT, name TEXT, chapters INTEGER,
+                            testament TEXT);
         CREATE TABLE words (
             id INTEGER PRIMARY KEY, book_id INTEGER, chapter INTEGER, verse INTEGER,
             word_num INTEGER, greek TEXT, translit TEXT, english TEXT, strongs TEXT,
-            dstrong TEXT, strongs_gloss TEXT, lemma TEXT, grammar TEXT, grammar_full TEXT,
+            dstrong TEXT, strongs_gloss TEXT, lemma TEXT, grammar TEXT,
             word_type TEXT, in_na INTEGER, editions TEXT, greek_plain TEXT,
             lemma_plain TEXT, translit_plain TEXT, search_all TEXT);
+        CREATE TABLE grammars (code TEXT PRIMARY KEY, full TEXT) WITHOUT ROWID;
     """)
-    db.executemany("INSERT INTO books VALUES (?,?,?,?)",
-                   [(n, code, name, chapters) for n, (name, (code, chapters)) in
-                    enumerate(nt, 1)])
-    for (book, ch, vs, num, gk, tr, en, st, gloss, lemma, gram, full, na) in WORDS:
+    if old:
+        books = books[-27:]
+    db.executemany("INSERT INTO books VALUES (?,?,?,?,?)",
+                   [(n, code, name, chapters, "NT" if old or n > 39 else "OT")
+                    for n, (name, (code, chapters)) in enumerate(books, 1)])
+    for (book, ch, vs, num, gk, tr, en, st, gloss, lemma, gram, full, na) in \
+            WORDS + ([] if old else HEBREW_WORDS):
+        if old:
+            book, st = book - 39, st.lstrip("G")
         everything = " | ".join([greek.plain(gk), greek.plain(lemma), greek.plain(tr),
-                                 en.lower(), gloss.lower(), gram.lower(), full.lower(),
-                                 "g" + st])
+                                 en.lower(), gloss.lower(), gram.lower(), st.lower()])
         db.execute("""INSERT INTO words (book_id, chapter, verse, word_num, greek, translit,
-                      english, strongs, dstrong, strongs_gloss, lemma, grammar, grammar_full,
+                      english, strongs, dstrong, strongs_gloss, lemma, grammar,
                       word_type, in_na, editions, greek_plain, lemma_plain, translit_plain,
-                      search_all) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                   (book, ch, vs, num, gk, tr, en, st, "G" + st, gloss, lemma, gram, full,
+                      search_all) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   (book, ch, vs, num, gk, tr, en, st, st, gloss, lemma, gram,
                     "", na, "", greek.plain(gk), greek.plain(lemma), greek.plain(tr),
                     everything))
+        db.execute("INSERT OR REPLACE INTO grammars VALUES (?,?)", (gram, full))
     db.executemany("INSERT INTO meta VALUES (?,?)",
-                   [("attribution", "Test data"), ("changes", "None"), ("built", "2026-12-18")])
+                   [("attribution", "Test data"), ("changes", "None"), ("built", "2026-12-18")]
+                   + ([] if old else [("contents", "OT+NT")]))
     db.commit()
     db.close()
 
@@ -173,13 +201,78 @@ class LogicTests(TempFiles):
     def test_word_db_search(self):
         self.install_database()
         db = greek.WordDB(self.db_path)
-        self.assertEqual(len(db.books), 27)
-        self.assertEqual(len(db.chapter(4, 3)), 4)                     # not in NA left out
-        self.assertEqual(len(db.chapter(4, 3, include_non_na=True)), 5)
+        self.assertEqual(len(db.books), 66)
+        self.assertEqual(len(db.chapter(JOHN, 3)), 4)                  # not in NA left out
+        self.assertEqual(len(db.chapter(JOHN, 3, include_non_na=True)), 5)
         rows, total = db.search("G25", "Any field")
         self.assertEqual((total, rows[0][4]), (1, "ἠγάπησεν"))
         rows, _total = db.search("ηγαπησεν", "Greek")                  # accents ignored
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][11], "Verb, Aorist, Active, Indicative, 3rd, Singular")
+
+    def test_old_testament_words(self):
+        self.install_database()
+        db = greek.WordDB(self.db_path)
+        self.assertEqual((db.testament("Genesis"), db.testament("John")), ("OT", "NT"))
+        rows, _total = db.search("אלהים", "Greek")               # no vowels needed
+        self.assertEqual([r[4] for r in rows], ["אֱלֹהִ֑ים"])
+        rows, total = db.search("430", "Any field")                 # a bare number: H or G
+        self.assertEqual((total, rows[0][7]), (1, "H430"))
+        rows, total = db.search("Qal", "Grammar", testament="OT")     # the grammar in words
+        self.assertEqual([r[4] for r in rows], ["בָּרָ֣א"])
+        rows, total = db.search("H25", "Strong's number")
+        self.assertEqual(total, 0)
+        self.assertEqual(db.search("G25", "Strong's number", testament="OT")[1], 0)
+        self.assertEqual(core_words.strongs_numbers("h0430"), ["H430"])
+        self.assertEqual(core_words.strongs_numbers("26"), ["G26", "H26"])
+        found = core_words.find_words(db, "Genesis", 1, "God", whole_nt=True)
+        self.assertIn("in the Old Testament", found.status)
+        self.assertEqual(core_words.row_values(db.chapter(GENESIS, 1)[0])[4], "H7225")
+        # On screen, a word's vowels but not its accents (many fonts lack them)
+        self.assertEqual(core_words.shown_word("אֱלֹהִ֑ים"), "אֱלֹהִים")
+        self.assertEqual(core_words.shown_word("ἠγάπησεν"), "ἠγάπησεν")
+        # A word only in the Septuagint: shown when asked for, and said so
+        chapter, verse, non_na, notes = core_words.place_to_show(db, "Genesis", 4, 8, False)
+        self.assertTrue(non_na)
+        self.assertIn("only in the Septuagint", notes[0])
+
+    def test_older_database_is_refused(self):
+        """The database from before the Old Testament (bare Greek Strong's
+        numbers) can't be used: Setup offers the new one."""
+        make_word_db(self.db_path, old=True)
+        self.assertEqual(checks.database_ok(),
+                         (False, "It's the older database, with the New Testament only."))
+        with self.assertRaises(core_words.DatabaseOutdated) as caught:
+            greek.WordDB(self.db_path)
+        title, text = core_words.database_problem(caught.exception)
+        self.assertEqual(title, "The word database needs updating")
+        self.assertIn(core_words.DOWNLOAD_SIZE, text)
+
+    def test_highlights_saved_before_the_old_testament(self):
+        """Highlights saved with bare Greek Strong's numbers read as G ones."""
+        with open(core_hl.HIGHLIGHTS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"names": [""] * 10, "items": [
+                {"key": "strongs:G26", "color": 1, "kind": "strongs", "strongs": "26",
+                 "text": "ἀγάπη"},
+                {"key": "grammar:G5207 N-ASM", "color": 2, "kind": "grammar", "strongs": "5207",
+                 "grammar": "N-ASM", "text": "υἱός"},
+                {"key": "grammar:G1473+2532 P-1NS", "color": 3, "kind": "grammar",
+                 "strongs": "1473+2532", "grammar": "P-1NS", "text": "κἀγώ"},
+                {"key": "word:John 3:16#3", "color": 4, "kind": "word", "book": "John",
+                 "chapter": 3, "verse": 16, "word": 3, "strongs": "25", "text": "ἠγάπησεν"}]}, f)
+        s = hl.HighlightStore()
+        self.assertIsNone(s.problem)
+        self.assertEqual(s.word_colors("John", 3, 16, 3, "G25"), [4])
+        self.assertEqual(s.color(core_hl.strongs_key("G26")), 1)
+        self.assertEqual(s.color(core_hl.grammar_key("G5207", "N-ASM")), 2)
+        self.assertEqual(s.color(core_hl.grammar_key("G1473+G2532", "P-1NS")), 3)
+        self.assertEqual(s.items["strongs:G26"]["strongs"], "G26")
+        # A Hebrew word's highlight says where it applies
+        s.set(core_hl.strongs_key("H430"), 0, kind="strongs", strongs="H430", text="אֱלֹהִים")
+        self.assertEqual(core_hl.place_label(s.items["strongs:H430"]), "Whole OT (H430)")
+        self.assertEqual(core_hl.place_label(s.items["strongs:G26"]), "Whole NT (G26)")
+        self.assertEqual(core_hl.place_label({"kind": "form", "form": "אלהימ"}),
+                         "Whole OT (this form)")
 
     def test_damaged_highlights_file_is_kept(self):
         with open(core_hl.HIGHLIGHTS_FILE, "w", encoding="utf-8") as f:
@@ -198,9 +291,9 @@ class LogicTests(TempFiles):
         path = os.path.join(folder, "nt.sqlite")
         make_word_db(path)
         ok, message = checks.database_ok(path)
-        self.assertEqual((ok, message), (False, "The file is incomplete (27 books, 8 words)."))
+        self.assertEqual((ok, message), (False, "The file is incomplete (66 books, 12 words)."))
         self.assertEqual(sorted(os.listdir(self.dir)), [name])           # no stray files
-        self.assertEqual(len(greek.WordDB(path).books), 27)
+        self.assertEqual(len(greek.WordDB(path).books), 66)
 
     def test_damaged_database_is_reported(self):
         for content in (b"not a database at all" * 100, b""):     # junk, and no tables
@@ -253,7 +346,9 @@ class AppTests(TempFiles):
         self.app.publish(DATABASE_MESSAGE)                    # as Setup does
         self.assertIsNotNone(tool.view)                       # rebuilt in place
         self.assertIn("Open in Greek tool", self.labels(john))
-        self.assertNotIn("Open in Greek tool", self.labels(make_reference("Psalms", 23, 1)))
+        # The Old Testament too (its Hebrew), but not a chapter past a book's end
+        self.assertIn("Open in Greek tool", self.labels(make_reference("Psalms", 23, 1)))
+        self.assertNotIn("Open in Greek tool", self.labels(make_reference("Jude", 2, 1)))
 
         dict(self.app.actions_for(KIND, john))["Open in Greek tool"]()
         self.assertIs(self.app.current_panel(), tool)
@@ -261,10 +356,11 @@ class AppTests(TempFiles):
         self.assertEqual((word["book"], word["chapter"], word["verse"]), ("John", 3, 16))
 
         # Prev at the very first chapter is disabled; Next steps through the books
-        tool.view.go("Matthew", 1)
+        tool.view.go("Genesis", 1)
         self.assertTrue(tool.view.btn_prev.instate(["disabled"]))
+        tool.view.go("Malachi", 4)
         tool.view.step(1)
-        self.assertEqual((tool.view.v_book.get(), tool.view.v_chapter.get()), ("Matthew", "2"))
+        self.assertEqual((tool.view.v_book.get(), tool.view.v_chapter.get()), ("Matthew", "1"))
 
         # the table's rows fit the font, and its columns fit their text
         style = ttk.Style()
@@ -845,7 +941,7 @@ class DamagedDatabaseTests(TempFiles):
         tool = next(p for p in app.panels if type(p) is GreekAnalysisPanel)
         self.assertIsNone(tool.view)
         shown = [testing.text_of(w) for w in testing.widgets(tool)]
-        self.assertIn("The Greek word database can't be read", shown)
+        self.assertIn("The word database can't be read", shown)
         self.assertTrue(checks.needs_setup(app.settings))
         john = make_reference("John", 3, 16)
         self.assertNotIn("Open in Greek tool",

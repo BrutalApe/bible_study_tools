@@ -3,11 +3,11 @@ code: no tkinter, no Qt. Each program's screens (the tkinter window today,
 a Qt or Android one tomorrow) call these and only draw the results.
 
     words.py       the word database (WordDB): chapters, searches, the BSB
-                   text's links, and the Greek tool's lists and steps
+                   text's links, and the Word Analysis tool's lists and steps
     reader.py      a chapter of the BSB laid out as headings, paragraphs and
                    pieces of English, ready for any screen to draw
     highlights.py  the highlights file, its keys and colors, and the lists
-                   the Highlights tool and the Greek tool's filter show
+                   the Highlights tool and the Word Analysis tool's filter show
     references.py  Bible references found in text, and their menu actions
     verses.py      the Verse Referencer's work: which translation, and
                    adding the verse text under each reference

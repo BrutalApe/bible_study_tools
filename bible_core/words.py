@@ -1,10 +1,15 @@
-"""words.py - the word database (WordDB), and what the Greek tool shows from
-it: the words of a chapter or a search, stepping from chapter to chapter,
-and the notes it adds ("is only in other editions"). No screen code.
+"""words.py - the word database (WordDB), and what the Word Analysis tool
+shows from it: the words of a chapter or a search, stepping from chapter to
+chapter, and the notes it adds ("is only in other editions"). No screen code.
 
-Data: STEPBible.org / Tyndale House TAGNT, CC BY 4.0, and the Berean
-Standard Bible (public domain), built into greek_analysis_tool/data/nt.sqlite
-by greek_analysis_tool/build/build_db.py.
+The database holds the Hebrew (and Aramaic) Old Testament and the Greek New
+Testament, in Bible order. Strong's numbers carry their language: "H430",
+"G26". What differs between the two testaments (the word column's heading,
+which edition is the main text) comes from testament_text().
+
+Data: STEPBible.org / Tyndale House TAHOT and TAGNT, CC BY 4.0, and the
+Berean Standard Bible (public domain), built into
+greek_analysis_tool/data/nt.sqlite by greek_analysis_tool/build/build_db.py.
 """
 import re
 import sqlite3
@@ -12,8 +17,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
-APP_NAME = "Greek Analysis Tool"
-MAX_RESULTS = 2000   # rows shown for a whole-NT search; a long table gets slow beyond this
+APP_NAME = "Word Analysis"
+MAX_RESULTS = 2000   # rows shown for a whole-testament search; a long table gets slow beyond this
 
 ROOT = Path(__file__).resolve().parent.parent      # the bible_study_tools folder
 
@@ -27,21 +32,80 @@ COLUMNS = [
     ("lemma", "Dictionary form", "ἐκπλήσσω"), ("grammar", "Grammar", "V-IPI-3P"),
     ("grammar_full", "Grammar (full)", "Verb, Imperfect, Passive, Indicative, 3rd, Plural"),
 ]
-REF_WITH_BOOK = "2 Thessalonians 28:20"   # the Ref column's long value in a whole-NT list
+REF_WITH_BOOK = "2 Thessalonians 28:20"   # the Ref column's long value in a whole-testament list
 STRETCH = "grammar_full"                  # the column that takes any spare width
 
 # Search field label -> how to match it (WordDB._match)
+# ("Greek" is the word itself: in the Old Testament the screens call it "Hebrew")
 SEARCH_FIELDS = ["Any field", "Greek", "Dictionary form", "English", "Strong's number", "Gloss", "Grammar"]
 
 # Between tools: app.add_action() kinds, and a message (app.publish)
-STRONGS_KIND = "strongs"    # a Strong's number, e.g. "26"
-WORD_KIND = "greek word"    # one word: its id (WordDB.words_by_id)
+STRONGS_KIND = "strongs"    # a Strong's number, e.g. "G26" or "H430"
+WORD_KIND = "greek word"    # one word (Hebrew or Greek): its id (WordDB.words_by_id)
 WORDS_MESSAGE = "greek words selected"   # app.publish(WORDS_MESSAGE, word_ids=[...])
 
 CREDIT = "Data: STEPBible.org / Tyndale House, CC BY 4.0"
-NOT_NA_NOTE = "Brown text = not in Nestle-Aland"
-INCLUDE_NON_NA = "Include words not in Nestle-Aland (TR / other editions)"
-WHOLE_NT = "Whole New Testament"
+OT, NT = "OT", "NT"         # books.testament
+
+# What the screens say for each testament: the word column's heading and
+# search field, the main text (shown in the usual color; other words brown),
+# and the whole testament's name
+TESTAMENT_TEXT = {
+    NT: {"word": "Greek", "language": "Greek", "name": "New Testament",
+         "not_main": "Brown text = not in Nestle-Aland",
+         "include": "Include words not in Nestle-Aland (TR / other editions)",
+         "include_short": "Include words not in Nestle-Aland",
+         "whole": "Whole New Testament",
+         "only_other": "is only in other editions, so words not in Nestle-Aland are now shown."},
+    OT: {"word": "Hebrew", "language": "Hebrew", "name": "Old Testament",
+         "not_main": "Brown text = not in the Leningrad Codex",
+         "include": "Include words not in the Leningrad Codex (from the Septuagint)",
+         "include_short": "Include words not in the Leningrad Codex",
+         "whole": "Whole Old Testament",
+         "only_other": "is only in the Septuagint, so words not in the Leningrad Codex "
+                       "are now shown."},
+}
+# The New Testament's, for screens that don't yet know the book
+NOT_NA_NOTE = TESTAMENT_TEXT[NT]["not_main"]
+INCLUDE_NON_NA = TESTAMENT_TEXT[NT]["include"]
+WHOLE_NT = TESTAMENT_TEXT[NT]["whole"]
+
+
+def testament_text(testament, key):
+    """What the screens say about one testament (TESTAMENT_TEXT)."""
+    return TESTAMENT_TEXT[testament if testament in TESTAMENT_TEXT else NT][key]
+
+
+def heading(key, title, testament):
+    """A word table column's heading: the word column says its language."""
+    return testament_text(testament, "word") if key == "greek" else title
+
+
+def field_label(field, testament):
+    """A search field as the screen shows it ("Greek" is "Hebrew" in the OT)."""
+    return testament_text(testament, "word") if field == "Greek" else field
+
+
+def field_key(label):
+    """The search field (SEARCH_FIELDS) a field_label() names."""
+    return "Greek" if label in ("Greek", "Hebrew") else label
+
+
+# Hebrew cantillation marks (the accents that guide chanting, U+0591-U+05AF)
+# are left out on screen: many fonts have the letters and vowels but not
+# these, and draw a box for each. The database keeps them.
+SHOW_ACCENTS = False
+ACCENTS = re.compile("[\u0591-\u05af]")
+
+
+def shown_word(text):
+    """A Hebrew or Greek word as the screens show it (see SHOW_ACCENTS)."""
+    return text if SHOW_ACCENTS else ACCENTS.sub("", text)
+
+
+def strongs_label(strongs):
+    """ "G26", "H430" as shown; an old bare number "26" gets its G."""
+    return "+".join(n if n[:1] in "GH" else "G" + n for n in strongs.split("+")) if strongs else ""
 
 
 def default_path():
@@ -74,19 +138,39 @@ class DatabaseUnusable(Exception):
         self.reason = reason
 
 
+class DatabaseOutdated(DatabaseUnusable):
+    """The word database is the older one, with the New Testament only (and
+    Strong's numbers without their G): this program needs the new one."""
+
+    REASON = "it's the older database, with the New Testament only"
+
+    def __init__(self, path):
+        super().__init__(path, self.REASON)
+
+
+CONTENTS = "OT+NT"      # meta "contents" of a database with both testaments
+
+
+FINAL_LETTERS = str.maketrans("ςךםןףץ", "σכמנפצ")
+
+
 def plain(s):
-    """Same folding as build_db.plain: lowercase, no accents or punctuation, final sigma folded."""
+    """Same folding as build_db.plain: lowercase, no accents, Hebrew vowels or
+    punctuation, final letters folded (ς; ך ם ן ף ץ)."""
     s = unicodedata.normalize("NFD", s)
     s = "".join(c for c in s if unicodedata.category(c)[0] in "LN" or c == " ")
-    return unicodedata.normalize("NFC", s).lower().replace("ς", "σ")
+    return unicodedata.normalize("NFC", s).lower().translate(FINAL_LETTERS)
 
 
 class WordDB:
     """Read-only access to the word database."""
 
     WORD_COLS = ("b.name, w.book_id, w.chapter, w.verse, w.greek, w.translit, w.english, w.strongs, "
-                 "w.strongs_gloss, w.lemma, w.grammar, w.grammar_full, w.in_na, w.word_num, "
-                 "w.greek_plain, w.id")
+                 "w.strongs_gloss, w.lemma, w.grammar, COALESCE(g.full, w.grammar), w.in_na, "
+                 "w.word_num, w.greek_plain, w.id")
+    # Each word with its book, and its grammar in words (kept once for each code)
+    FROM = ("words w JOIN books b ON b.id = w.book_id "
+            "LEFT JOIN grammars g ON g.code = w.grammar")
     ID = 15             # where w.id is in a row
     BATCH = 500         # ids per query: older SQLite allows only 999 values in one
 
@@ -107,6 +191,10 @@ class WordDB:
                 disk.close()
             self.books = self.db.execute("SELECT id, name, chapters FROM books ORDER BY id").fetchall()
             self.meta = dict(self.db.execute("SELECT key, value FROM meta"))
+            if self.meta.get("contents") != CONTENTS:
+                raise DatabaseOutdated(path)
+            # Which testament each book is in
+            self.testaments = dict(self.db.execute("SELECT id, testament FROM books"))
             # The Berean Standard Bible and its links to the words, if the
             # database was built with them (build/parse_bsb.py)
             self.has_bsb = self.db.execute(
@@ -117,13 +205,18 @@ class WordDB:
             self.bsb_styles = self.has_bsb and "style" in [
                 row[1] for row in self.db.execute("PRAGMA table_info(bsb_words)")]
             # Every column the screen shows is there (a word, if any, can be read).
-            self.db.execute(f"SELECT {self.WORD_COLS} FROM words w JOIN books b "
-                            "ON b.id = w.book_id LIMIT 1").fetchall()
+            self.db.execute(f"SELECT {self.WORD_COLS} FROM {self.FROM} LIMIT 1").fetchall()
         except sqlite3.Error as e:          # damaged, cut short, or another kind of file
             raise DatabaseUnusable(path, e) from e
         if not self.books:
             raise DatabaseUnusable(path, "it has no books")
         self.book_by_name = {name: (bid, n) for bid, name, n in self.books}
+
+    def testament(self, book):
+        """OT or NT: the testament of a book, by its name or id."""
+        if isinstance(book, str):
+            book = self.book_by_name[book][0]
+        return self.testaments.get(book, NT)
 
     def has_verse(self, book_id, chapter, verse, include_non_na=False):
         """True if the verse has any words (only Nestle-Aland ones unless
@@ -134,8 +227,7 @@ class WordDB:
         return self.db.execute(sql + " LIMIT 1", (book_id, chapter, verse)).fetchone() is not None
 
     def chapter(self, book_id, chapter, include_non_na=False):
-        sql = (f"SELECT {self.WORD_COLS} FROM words w JOIN books b ON b.id = w.book_id "
-               "WHERE w.book_id = ? AND w.chapter = ?")
+        sql = f"SELECT {self.WORD_COLS} FROM {self.FROM} WHERE w.book_id = ? AND w.chapter = ?"
         if not include_non_na:
             sql += " AND w.in_na = 1"
         return self.db.execute(sql + " ORDER BY w.verse, w.word_num", (book_id, chapter)).fetchall()
@@ -145,7 +237,7 @@ class WordDB:
         rows = []
         for chunk in self._batches(ids):
             rows += self.db.execute(
-                f"SELECT {self.WORD_COLS} FROM words w JOIN books b ON b.id = w.book_id "
+                f"SELECT {self.WORD_COLS} FROM {self.FROM} "
                 f"WHERE w.id IN ({', '.join('?' * len(chunk))})", chunk).fetchall()
         return sorted(rows, key=lambda row: row[self.ID])
 
@@ -191,19 +283,23 @@ class WordDB:
         return [piece for _key, piece in ranked[:1]] + sorted(piece for _k, piece in ranked[1:])
 
     def search(self, text, field, book_id=None, chapter=None, include_non_na=False,
-               limit=MAX_RESULTS, only=None):
-        """Return (rows, total_matches). With book_id/chapter, searches only that chapter.
+               limit=MAX_RESULTS, only=None, testament=None):
+        """Return (rows, total_matches). With book_id/chapter, searches only that chapter;
+        else the whole testament (OT or NT) if given, or the whole Bible.
 
         only (optional) keeps just these words, e.g. highlighted ones:
             {"verses": [(book_id, ch, v)], "words": [(book_id, ch, v, word_num)],
-             "strongs": ["26", ...], "forms": ["υιον", ...],
-             "grammar": [("5207", "N-ASM"), ...]}
+             "strongs": ["G26", ...], "forms": ["υιον", ...],
+             "grammar": [("G5207", "N-ASM"), ...]}
         """
         text = text.strip()
         where, args = [], []
         if book_id is not None:
             where.append("w.book_id = ? AND w.chapter = ?")
             args += [book_id, chapter]
+        elif testament is not None:
+            where.append("b.testament = ?")
+            args.append(testament)
         if not include_non_na:
             where.append("w.in_na = 1")
         if only is not None:
@@ -215,7 +311,7 @@ class WordDB:
             where.append(cond)
             args += cargs
         clause = " WHERE " + " AND ".join(where) if where else ""
-        base = f"FROM words w JOIN books b ON b.id = w.book_id{clause}"
+        base = f"FROM {self.FROM}{clause}"
         # w.id is already in canonical book/chapter/verse/word order, so no sort is needed
         rows = self.db.execute(f"SELECT {self.WORD_COLS} {base} ORDER BY w.id LIMIT ?",
                                args + [limit + 1]).fetchall()
@@ -251,10 +347,11 @@ class WordDB:
         def contains(s):
             return "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         like = contains(text.lower())
-        folded = plain(text).strip()        # Greek/transliteration form: letters only
+        folded = plain(text).strip()        # Hebrew/Greek/transliteration form: letters only
         pl = contains(folded) if folded else None
-        num = text.upper().lstrip("G").lstrip("0")
-        if field == "Any field" and re.fullmatch(r"[gG]?\d+", text):
+        # The grammar codes whose meaning in words matches
+        in_words = "w.grammar IN (SELECT code FROM grammars WHERE full LIKE ? ESCAPE '\\')"
+        if field == "Any field" and re.fullmatch(r"[gGhH]?\d+", text):
             field = "Strong's number"   # a bare number means a Strong's number, matched exactly
         if field in ("Greek", "Dictionary form") and pl is None:
             return "0", []              # no letters to look for (e.g. only "%"): no match
@@ -266,35 +363,55 @@ class WordDB:
         if field == "English":
             return "w.english LIKE ? ESCAPE '\\'", [like]
         if field == "Strong's number":
-            # exact number; compound words store e.g. "1473+2532"
-            if not re.fullmatch(r"\d+(\+\d+)*", num):
+            # exact number, "H430" or "G26" (without its letter, either);
+            # compound words store e.g. "G1473+G2532"
+            numbers = strongs_numbers(text)
+            if not numbers:
                 return "0", []
-            return ("(w.strongs = ? OR w.strongs LIKE ? OR w.strongs LIKE ? OR w.strongs LIKE ?)",
-                    [num, f"{num}+%", f"%+{num}", f"%+{num}+%"])
+            conds, args = [], []
+            for num in numbers:
+                conds.append("w.strongs = ? OR w.strongs LIKE ? OR w.strongs LIKE ? "
+                             "OR w.strongs LIKE ?")
+                args += [num, f"{num}+%", f"%+{num}", f"%+{num}+%"]
+            return "(" + " OR ".join(conds) + ")", args
         if field == "Gloss":
             return "w.strongs_gloss LIKE ? ESCAPE '\\'", [like]
         if field == "Grammar":
-            return ("(w.grammar LIKE ? ESCAPE '\\' OR w.grammar_full LIKE ? ESCAPE '\\')",
-                    [like, like])
-        # Any field: one pre-joined column holding every field (see build_db.search_all)
+            return f"(w.grammar LIKE ? ESCAPE '\\' OR {in_words})", [like, like]
+        # Any field: one pre-joined column holding every field (see
+        # build_db.search_all), and the grammar in words
         if pl is None:
-            return "w.search_all LIKE ? ESCAPE '\\'", [like]
-        return ("(w.search_all LIKE ? ESCAPE '\\' OR w.search_all LIKE ? ESCAPE '\\')",
-                [like, pl])
+            return f"(w.search_all LIKE ? ESCAPE '\\' OR {in_words})", [like, like]
+        return (f"(w.search_all LIKE ? ESCAPE '\\' OR w.search_all LIKE ? ESCAPE '\\' "
+                f"OR {in_words})", [like, pl, like])
 
 
-# ---- rows as the Greek tool shows them -----------------------------------------
+def strongs_numbers(text):
+    """The Strong's numbers a search for text means: "G26" -> ["G26"],
+    "h0430" -> ["H430"], "26" -> ["G26", "H26"], "G1473+G2532" -> the
+    compound itself. [] if it isn't a Strong's number."""
+    text = text.strip().upper()
+    m = re.fullmatch(r"([GH]?)0*(\d+)", text)
+    if m:
+        return [m.group(1) + m.group(2)] if m.group(1) else ["G" + m.group(2), "H" + m.group(2)]
+    parts = text.split("+")
+    if len(parts) > 1 and all(re.fullmatch(r"[GH]\d+", p) for p in parts):
+        return [text]
+    return []
+
+
+# ---- rows as the Word Analysis tool shows them -----------------------------------
 
 def row_values(row):
     """DB row -> values in COLUMNS order."""
     name, _book_id, ch, vs, greek, translit, english, strongs, gloss, lemma, gram, gram_full = row[:12]
-    return (f"{ch}:{vs}", greek, translit, english, f"G{strongs.replace('+', '+G')}" if strongs else "",
-            gloss, lemma, gram, gram_full)
+    return (f"{ch}:{vs}", shown_word(greek), translit, english, strongs_label(strongs),
+            gloss, shown_word(lemma), gram, gram_full)
 
 
 def shown_values(row, show_book):
     """A row's values as a table shows them: with its book name in the Ref
-    column in a whole-NT list."""
+    column in a whole-testament list."""
     values = list(row_values(row))
     if show_book:
         values[0] = f"{row[0]} {values[0]}"
@@ -316,7 +433,7 @@ def verse_shades(rows):
 def word_info(row):
     """The word in a row, as a dict (for menus and highlights)."""
     return {"book": row[0], "chapter": row[2], "verse": row[3], "word": row[13],
-            "greek": row[4], "strongs": row[7], "lemma": row[9],
+            "greek": shown_word(row[4]), "strongs": row[7], "lemma": shown_word(row[9]),
             "grammar": row[10], "form": row[14], "id": row[WordDB.ID],
             "in_na": bool(row[12])}
 
@@ -352,11 +469,12 @@ def can_step(books, book_id, chapter):
     return (book_id, chapter) != first, (book_id, chapter) != last
 
 
-# ---- the Greek tool's list ------------------------------------------------------
+# ---- the Word Analysis tool's list ------------------------------------------------
 
 class WordList:
-    """What the Greek tool shows: rows, how many matched in all, whether
-    they're from the whole NT (so each shows its book), and a status line."""
+    """What the Word Analysis tool shows: rows, how many matched in all,
+    whether they're from the whole testament (so each shows its book), and a
+    status line."""
 
     def __init__(self, rows, total, show_book, status):
         self.rows, self.total, self.show_book, self.status = rows, total, show_book, status
@@ -365,14 +483,16 @@ class WordList:
 def find_words(db, book, chapter, text="", field=SEARCH_FIELDS[0], whole_nt=False,
                include_non_na=False, only=None):
     """The words to list: a chapter, or matches in it, or matches in the
-    whole NT (whole_nt, once something is typed or filtered). only: as
-    WordDB.search(only=...) wants it (search_only), or None."""
+    book's whole testament (whole_nt, once something is typed or filtered).
+    only: as WordDB.search(only=...) wants it (search_only), or None."""
     text = text.strip()
     filtered = bool(text) or only is not None
     if whole_nt and filtered:
-        rows, total = db.search(text, field, include_non_na=include_non_na, only=only)
+        testament = db.testament(book)
+        rows, total = db.search(text, field, include_non_na=include_non_na, only=only,
+                                testament=testament)
         shown = f"showing the first {len(rows):,}" if total > len(rows) else ""
-        status = (f"{total:,} matches in the New Testament {shown}".strip()
+        status = (f"{total:,} matches in the {testament_text(testament, 'name')} {shown}".strip()
                   + ". Double-click a row to open its chapter.")
         return WordList(rows, total, True, status)
     bid, _n = db.book_by_name[book]
@@ -396,10 +516,10 @@ def search_only(db, targets):
 
 
 def place_to_show(db, book, chapter, verse, include_non_na):
-    """Where the Greek tool should go for a reference, and what to tell the
-    user about it: (chapter, verse, include_non_na, notes). A chapter past
-    the end of the book shows the last one; a verse found only in other
-    editions turns on the words not in Nestle-Aland."""
+    """Where the Word Analysis tool should go for a reference, and what to
+    tell the user about it: (chapter, verse, include_non_na, notes). A
+    chapter past the end of the book shows the last one; a verse found only
+    in other editions turns on the words not in the main text."""
     bid, n = db.book_by_name[book]
     notes = []
     if not 1 <= chapter <= n:
@@ -409,8 +529,8 @@ def place_to_show(db, book, chapter, verse, include_non_na):
     if verse is not None and not include_non_na and not db.has_verse(bid, chapter, verse):
         if db.has_verse(bid, chapter, verse, include_non_na=True):
             include_non_na = True
-            notes.append(f"{book} {chapter}:{verse} is only in other editions, "
-                         "so words not in Nestle-Aland are now shown.")
+            notes.append(f"{book} {chapter}:{verse} "
+                         + testament_text(db.testament(book), "only_other"))
     return chapter, verse, include_non_na, notes
 
 
@@ -420,15 +540,25 @@ def no_verse_note(book, chapter, verse):
 
 # ---- when there's no database ---------------------------------------------------------
 
+DOWNLOAD_SIZE = "about 42 MB"       # the database's zip (first_run/database.json)
+
+
 def database_problem(problem):
-    """(heading, explanation) for the Greek tool when the database isn't
-    installed (FileNotFoundError) or can't be read (DatabaseUnusable)."""
+    """(heading, explanation) for the Word Analysis tool when the database
+    isn't installed (FileNotFoundError), is the older one (DatabaseOutdated)
+    or can't be read (DatabaseUnusable)."""
+    if isinstance(problem, DatabaseOutdated):
+        return ("The word database needs updating",
+                "This is the older word database, with the New Testament only. "
+                "The new one adds the Hebrew Old Testament. Setup can download "
+                f"it ({DOWNLOAD_SIZE}) or build it from the source files.")
     if isinstance(problem, DatabaseUnusable):
-        return ("The Greek word database can't be read",
+        return ("The word database can't be read",
                 "The file is there, but it's damaged or incomplete "
-                f"({problem.reason}). Setup can download it again (about "
-                "10 MB) or build it from the source files.")
-    return ("The Greek word database isn't installed yet",
-            "The Greek Analysis tool needs it: every word of the Greek New "
-            "Testament with its grammar and Strong's number. Setup can "
-            "download it (about 10 MB) or build it from the source files.")
+                f"({problem.reason}). Setup can download it again "
+                f"({DOWNLOAD_SIZE}) or build it from the source files.")
+    return ("The word database isn't installed yet",
+            "The Word Analysis tool needs it: every word of the Hebrew Old "
+            "Testament and the Greek New Testament, with its grammar and "
+            "Strong's number. Setup can download it "
+            f"({DOWNLOAD_SIZE}) or build it from the source files.")

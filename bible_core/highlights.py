@@ -1,13 +1,18 @@
 """
-highlights.py - colored highlights on verses and Greek words. No screen code.
+highlights.py - colored highlights on verses and Hebrew or Greek words. No
+screen code.
 
 Five kinds of highlight, each with one of ten colors:
     a verse                         John 3:16
-    one Greek word in a verse       John 3:16, word 5 (μονογενῆ)
+    one word in a verse             John 3:16, word 5 (μονογενῆ)
     an exact form everywhere        every υἱόν (spelled the same, ignoring accents)
     a word in one grammar everywhere  every G5207 parsed N-ASM
-    a Greek word everywhere         every word with Strong's number G26 (ἀγάπη),
+    a word everywhere               every word with Strong's number G26 (ἀγάπη),
                                     whatever its form
+
+Strong's numbers are kept with their letter ("G26", "H430"). Files saved
+before the Old Testament was added have bare Greek numbers ("26"): they're
+read as "G26", and saved that way at the next change.
 
 They are saved in highlights.json in the bible_study_tools folder. A front
 end keeps one HighlightStore for every tool, changes it with apply_change()
@@ -28,6 +33,7 @@ import os
 import shutil
 import time
 
+from bible_core.words import strongs_label
 from toolkit.files import write_json
 from verse_referencer import bible_refs
 
@@ -52,7 +58,8 @@ COLORS = [
 
 KIND_NAMES = {"verse": "Verse", "word": "Word", "form": "Form everywhere",
               "grammar": "Word + grammar everywhere", "strongs": "Word everywhere"}
-WHOLE_NT_KINDS = ("form", "grammar", "strongs")   # not tied to one verse
+WHOLE_NT_KINDS = ("form", "grammar", "strongs")   # not tied to one verse (the name is older
+                                                   # than the Old Testament)
 
 
 def background(color, dark):
@@ -72,17 +79,31 @@ def word_key(book, chapter, verse, word_num):
 
 
 def strongs_key(strongs):
-    return f"strongs:G{strongs}"
+    return f"strongs:{strongs_label(strongs)}"
 
 
 def form_key(form):
-    """form: the Greek word as written, folded by words.plain() (lowercase,
-    no accents or punctuation), e.g. "υιον"."""
+    """form: the word as written, folded by words.plain() (lowercase,
+    no accents, vowels or punctuation), e.g. "υιον", "אלהים"."""
     return f"form:{form}"
 
 
 def grammar_key(strongs, grammar):
-    return f"grammar:G{strongs} {grammar}"
+    return f"grammar:{strongs_label(strongs)} {grammar}"
+
+
+def _upgrade(item):
+    """A highlight saved before Strong's numbers had their letter ("26"),
+    with it ("G26"), and its key to match."""
+    if not isinstance(item, dict) or not isinstance(item.get("strongs"), str) \
+            or item["strongs"] == strongs_label(item["strongs"]):
+        return item
+    item = dict(item, strongs=strongs_label(item["strongs"]))
+    if item.get("kind") == "strongs":
+        item["key"] = strongs_key(item["strongs"])
+    elif item.get("kind") == "grammar" and isinstance(item.get("grammar"), str):
+        item["key"] = grammar_key(item["strongs"], item["grammar"])
+    return item
 
 
 # What each kind of highlight must contain: (field, type) pairs.
@@ -142,7 +163,7 @@ class HighlightStore:
         good_names = isinstance(names, list) and all(isinstance(n, str) for n in names)
         if good_names:
             self.names = (names + [""] * len(COLORS))[:len(COLORS)]
-        items = items if isinstance(items, list) else []
+        items = [_upgrade(i) for i in items] if isinstance(items, list) else []
         valid = [i for i in items if _is_valid(i)]
         self.items = {i["key"]: i for i in valid}
         bad = len(items) - len(valid)
@@ -181,7 +202,7 @@ class HighlightStore:
         return item["color"] if item else None
 
     def word_colors(self, book, chapter, verse, word_num, strongs, form="", grammar=""):
-        """Colors that apply to one Greek word, most specific first: the word
+        """Colors that apply to one word, most specific first: the word
         itself, its exact form, its word + grammar, its word everywhere, and
         last its verse."""
         keys = [word_key(book, chapter, verse, word_num), form_key(form),
@@ -213,7 +234,7 @@ class HighlightStore:
     def set(self, key, color, **info):
         """info: kind (see KIND_NAMES), then book, chapter, verse, word (word
         number), strongs, grammar or form as that kind needs, and text (the
-        Greek word, for showing)."""
+        Hebrew or Greek word, for showing)."""
         self.items[key] = {"key": key, "color": color, **info}
 
     def remove(self, key):
@@ -276,7 +297,7 @@ def verse_targets(segment):
 
 
 def word_targets(word):
-    """The ways one Greek word can be highlighted, from the narrowest (this
+    """The ways one word can be highlighted, from the narrowest (this
     one word) to the widest (every form of it): [(menu label, [(key, info)])].
     word: as words.word_info() gives it."""
     book, chapter, verse = word["book"], word["chapter"], word["verse"]
@@ -290,17 +311,18 @@ def word_targets(word):
                 "grammar": word["grammar"], "text": word["lemma"]})
     everywhere = (strongs_key(word["strongs"]),
                   {"kind": "strongs", "strongs": word["strongs"], "text": word["lemma"]})
+    number = strongs_label(word["strongs"])
     return [
         (f"Highlight this word ({word['greek']})", [here]),
         (f"Highlight this exact form everywhere ({word['greek']})", [form]),
         (f"Highlight this word everywhere as {word['grammar']} "
-         f"({word['lemma']}, G{word['strongs']})", [grammar]),
-        (f"Highlight this word everywhere, any form ({word['lemma']}, G{word['strongs']})",
+         f"({word['lemma']}, {number})", [grammar]),
+        (f"Highlight this word everywhere, any form ({word['lemma']}, {number})",
          [everywhere]),
     ]
 
 
-# ---- the Greek tool's Highlight filter -----------------------------------------
+# ---- the Word Analysis tool's Highlight filter ----------------------------------
 
 def filter_choices(store):
     return ["All words", "Any highlight"] + [store.label(c) for c in range(len(COLORS))]
@@ -309,7 +331,7 @@ def filter_choices(store):
 def filter_targets(store, index):
     """The words to keep for filter choice number index (> 0), with book names:
     {"verses": [(book, ch, v)], "words": [(book, ch, v, word_num)],
-     "strongs": ["26", ...], "forms": ["υιον", ...], "grammar": [("5207", "N-ASM"), ...]}"""
+     "strongs": ["G26", ...], "forms": ["υιον", ...], "grammar": [("G5207", "N-ASM"), ...]}"""
     colors = None if index == 1 else {index - 2}
     targets = {"verses": [], "words": [], "strongs": [], "forms": [], "grammar": []}
     for item in store.with_color(colors):
@@ -333,7 +355,7 @@ BOOK_ORDER = {name: n for n, name in enumerate(bible_refs.BOOK_INFO)}
 
 
 def sort_key(item):
-    """Highlights in color order, then in Bible order (whole-NT ones last)."""
+    """Highlights in color order, then in Bible order (whole-testament ones last)."""
     if item["kind"] in WHOLE_NT_KINDS:
         place = (len(BOOK_ORDER), 0, 0, 0)       # after every verse
     else:
@@ -342,14 +364,25 @@ def sort_key(item):
     return (item["color"], place, item.get("text", ""))
 
 
-def place_label(item):
-    """Where a highlight is: "John 3:16", "John 3:16, word 5", "Whole NT (G26)"..."""
-    if item["kind"] == "strongs":
-        return f"Whole NT (G{item['strongs']})"
-    if item["kind"] == "grammar":
-        return f"Whole NT (G{item['strongs']} as {item['grammar']})"
+def _whole(item):
+    """ "Whole OT" or "Whole NT": where a highlight that isn't tied to a verse
+    applies (a Hebrew word's are in the Old Testament)."""
     if item["kind"] == "form":
-        return "Whole NT (this form)"
+        hebrew = any("\u0590" <= c <= "\u05ff" for c in item.get("form", ""))
+    else:
+        hebrew = strongs_label(item.get("strongs", "")).startswith("H")
+    return "Whole OT" if hebrew else "Whole NT"
+
+
+def place_label(item):
+    """Where a highlight is: "John 3:16", "John 3:16, word 5", "Whole NT (G26)",
+    "Whole OT (H430)"..."""
+    if item["kind"] == "strongs":
+        return f"{_whole(item)} ({strongs_label(item['strongs'])})"
+    if item["kind"] == "grammar":
+        return f"{_whole(item)} ({strongs_label(item['strongs'])} as {item['grammar']})"
+    if item["kind"] == "form":
+        return f"{_whole(item)} (this form)"
     where = bible_refs.Segment(item["book"], item["chapter"], item["verse"],
                                item["chapter"], item["verse"]).label()
     if item["kind"] == "word":

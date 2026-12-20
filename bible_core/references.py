@@ -2,7 +2,7 @@
 references.py - Bible references in text, and the actions other tools offer
 for them. No screen code.
 
-Tools offer actions for a reference ("Open in Greek tool", "Add to notes")
+Tools offer actions for a reference ("Open in Word Analysis", "Add to notes")
 with app.add_action(KIND, ...); reference_menu_items() gathers them for one
 or more references, so a new action appears everywhere references do. The
 menu items are in the toolkit's popup_menu() form, which a Qt or Android

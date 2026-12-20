@@ -1,7 +1,7 @@
 """
 make_release_zip.py - for the project's maintainer, not for users.
 
-Zips the Greek word database for a GitHub Release and records its checksum
+Zips the word database for a GitHub Release and records its checksum
 in first_run/database.json, which the Setup window uses to check downloads.
 
     py first_run/make_release_zip.py [path\\to\\nt.sqlite]

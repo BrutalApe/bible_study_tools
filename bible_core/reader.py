@@ -1,7 +1,7 @@
 """
 reader.py - the Reader's chapter of the Berean Standard Bible (BSB), laid out
 for any screen: headings and paragraphs made of pieces of English, each
-piece knowing the Greek words it translates. No screen code.
+piece knowing the Hebrew or Greek words it translates. No screen code.
 
     chapter = layout(db, "John", 3)
     for block in chapter.blocks:        # Block: a title, heading or paragraph
@@ -10,8 +10,8 @@ piece knowing the Greek words it translates. No screen code.
     chapter.pieces[piece] -> (verse, its English, word ids)
 
 A screen draws the blocks (PARAGRAPH_LOOK says how each paragraph style is
-indented), and uses describe() and detail_rows() for the list of Greek
-words under the text.
+indented), and uses describe() and detail_rows() for the list of Hebrew or
+Greek words under the text (chapter.testament says which).
 """
 
 import os
@@ -21,13 +21,21 @@ from bible_core import words
 
 TRANSLATION = "Berean Standard Bible (public domain)"
 BSB_TABLES = "https://bereanbible.com/bsb_tables.tsv"
-HINT = ("Click a word to see the Greek behind it; double-click it to open the Greek "
-        "tool there. Words in italics were supplied by the translators.")
-PHONE_HINT = ("Tap a word to see the Greek behind it; double-tap it to open the Greek "
-              "tool there. Press and hold for more. Words in italics were supplied by "
-              "the translators.")
+HINT = ("Click a word to see the {language} behind it; double-click it to open the {tool} "
+        "there. Words in italics were supplied by the translators.")
+PHONE_HINT = ("Tap a word to see the {language} behind it; double-tap it to open the {tool} "
+              "there. Press and hold for more. Words in italics were supplied by the "
+              "translators.")
 
-# The Greek words' table below the text: the Greek tool's columns, but only
+
+def hint(testament, phone=False, tool="Word Analysis tool"):
+    """The line under the text before a word is chosen. tool: what the
+    program calls the word tool (the tkinter one: "Greek tool")."""
+    return (PHONE_HINT if phone else HINT).format(
+        language=words.testament_text(testament, "language"), tool=tool)
+
+
+# The words' table below the text: the Word Analysis tool's columns, but only
 # the full grammar, and its English column named for what it is
 DETAILS = [c for c in words.COLUMNS if c[0] != "grammar"]
 HEADINGS = {"english": "Literal"}
@@ -84,10 +92,12 @@ class Block:
 class Chapter:
     """A chapter laid out: blocks to draw, and for each piece of English
     (piece id) its verse, its English without the BSB's marks, and the
-    word ids it translates. order: the pieces in reading order."""
+    word ids it translates. order: the pieces in reading order. testament:
+    OT (its words are Hebrew or Aramaic) or NT (Greek)."""
 
-    def __init__(self, book, book_id, number):
+    def __init__(self, book, book_id, number, testament=words.NT):
         self.book, self.book_id, self.number = book, book_id, number
+        self.testament = testament
         self.blocks = []
         self.pieces = {}
         self.order = []
@@ -103,7 +113,7 @@ def layout(db, book, chapter):
     """The chapter (clamped to the book's chapters) laid out as a Chapter."""
     bid, n = db.book_by_name[book]
     chapter = min(max(1, chapter), n)
-    out = Chapter(book, bid, chapter)
+    out = Chapter(book, bid, chapter, db.testament(bid))
     out.blocks.append(Block("title", runs=[Run("title", f"{book} {chapter}")]))
     para = None
     last_verse, last_after, supplied, style = None, "", False, "reg"
@@ -147,20 +157,23 @@ def next_piece(order, chosen, delta):
     return order[min(max(0, order.index(chosen) + delta), len(order) - 1)]
 
 
-# ---- the Greek words of a piece ---------------------------------------------------
+# ---- the Hebrew or Greek words of a piece -------------------------------------------
 
-def describe(english, ref, rows):
-    """The line above the list of a piece's Greek words."""
+def describe(english, ref, rows, testament=words.NT):
+    """The line above the list of a piece's words."""
+    language = words.testament_text(testament, "language")
     if rows:
-        these = "this Greek word" if len(rows) == 1 else f"these {len(rows)} Greek words"
+        these = (f"this {language} word" if len(rows) == 1
+                 else f"these {len(rows)} {language} words")
         return f"“{english}” ({ref}) translates {these}."
-    return (f"“{english}” ({ref}) isn't linked to a Greek word: the BSB "
-            "translates a word here that STEPBible's Greek text doesn't "
+    return (f"“{english}” ({ref}) isn't linked to a {language} word: the BSB "
+            f"translates a word here that STEPBible's {language} text doesn't "
             "have, or has differently.")
 
 
-def detail_headings():
-    return [HEADINGS.get(key, title) for key, title, _long in DETAILS]
+def detail_headings(testament=words.NT):
+    return [HEADINGS.get(key, words.heading(key, title, testament))
+            for key, title, _long in DETAILS]
 
 
 def detail_rows(rows):
@@ -174,10 +187,15 @@ def detail_rows(rows):
     return shown
 
 
-def untranslated(row):
-    """Why a Greek word has no English to show."""
+def untranslated(row, testament=words.NT):
+    """Why a word has no English to show."""
     book, _bid, chapter, verse = row[:4]
-    return (f"{row[4]} ({book} {chapter}:{verse}) has no English "
+    if testament == words.OT:
+        return (f"{words.shown_word(row[4])} ({book} {chapter}:{verse}) has no English "
+                "of its own in the BSB: it's left untranslated (as the "
+                "object marker אֵת often is), or the BSB's Hebrew text "
+                "doesn't have it.")
+    return (f"{words.shown_word(row[4])} ({book} {chapter}:{verse}) has no English "
             "of its own in the BSB: it's left untranslated (as the "
             "Greek article often is), or the BSB's Greek text "
             "doesn't have it.")
@@ -196,23 +214,29 @@ def short(english, limit=30):
 
 def database_problem(problem, greek_folder):
     """(heading, explanation) when the database isn't installed
-    (FileNotFoundError), can't be read (DatabaseUnusable), or was built
-    without the BSB (None)."""
+    (FileNotFoundError), is the older one (DatabaseOutdated), can't be read
+    (DatabaseUnusable), or was built without the BSB (None)."""
+    if isinstance(problem, words.DatabaseOutdated):
+        return ("The word database needs updating",
+                "This is the older word database, with the New Testament only. The "
+                "new one has the whole Bible, each word linked to the Hebrew or Greek "
+                f"word it translates. Setup can download it ({words.DOWNLOAD_SIZE}) or "
+                "build it from the source files.")
     if isinstance(problem, words.DatabaseUnusable):
-        return ("The Greek word database can't be read",
+        return ("The word database can't be read",
                 "The Reader's text and links are in it, and the file is there, but "
                 f"it's damaged or incomplete ({problem.reason}). Setup can download "
                 "it again or build it from the source files.")
     if problem is not None:
-        return ("The Greek word database isn't installed yet",
+        return ("The word database isn't installed yet",
                 "The Reader shows the Berean Standard Bible with every word linked "
-                "to the Greek word it translates. The text and links are in the "
-                "Greek word database: Setup can download it or build it from the "
+                "to the Hebrew or Greek word it translates. The text and links are in "
+                "the word database: Setup can download it or build it from the "
                 "source files.")
-    return ("This Greek word database has no English text",
+    return ("This word database has no English text",
             "The Reader shows the Berean Standard Bible with every word linked "
-            "to the Greek word it translates, and this copy of the database was "
-            "built without it. To add it, save the BSB's translation tables, "
+            "to the Hebrew or Greek word it translates, and this copy of the "
+            "database was built without it. To add it, save the BSB's translation tables, "
             f"{BSB_TABLES} (85 MB, public domain), in "
             f"{os.path.join(greek_folder, 'build', 'source')} with the STEPBible "
             "files, then build the database again in Setup (Build from source "
