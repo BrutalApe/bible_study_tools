@@ -68,9 +68,8 @@ def write_text(path, text):
         return
     data = text.encode("utf-8")
     f = QFile(path)
-    # Truncate ("wt") matters: on Android 10 and later some providers don't
-    # empty the file for plain "w", so a shorter save would keep the old end.
-    # A provider that refuses "wt" gets "w".
+    # Asks for Truncate ("wt"), and falls back to plain "w" for a provider
+    # that refuses it. Either way the file is cut to length after writing.
     write = QIODevice.OpenModeFlag.WriteOnly
     if not (f.open(write | QIODevice.OpenModeFlag.Truncate) or f.open(write)):
         raise OSError(f"Couldn't save to {display_name(path)}: {f.errorString()}")
@@ -78,5 +77,12 @@ def write_text(path, text):
         written = f.write(data)
         if written != len(data) or not f.flush():
             raise OSError(f"Couldn't save all of {display_name(path)}: {f.errorString()}")
+        # Truncate alone isn't enough: on the Android 15 emulator a shorter
+        # save still kept the old file's end. So cut it to the new length.
+        if not f.resize(len(data)) and f.handle() >= 0:
+            os.ftruncate(f.handle(), len(data))
+        if f.size() > len(data):
+            raise OSError(f"Couldn't shorten {display_name(path)}: the end of the "
+                          "older text is still in it")
     finally:
         f.close()

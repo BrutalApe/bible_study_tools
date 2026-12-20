@@ -618,20 +618,32 @@ class QtTests(unittest.TestCase):
         from qt_app import files as qt_files
         documents = {}
 
-        class FakeQFile:                    # stands in for Android's document provider
+        class FakeQFile:
+            """Stands in for Android's document provider. Like the emulator's,
+            it ignores Truncate: writing starts over the old bytes."""
             def __init__(self, path):
-                self.path, self.data = path, b""
+                self.path = path
 
             def open(self, mode):
                 self.writing = bool(mode & qt_files.QIODevice.OpenModeFlag.WriteOnly)
+                self.data, self.at = bytearray(documents.get(self.path, b"")), 0
                 return self.writing or self.path in documents
 
             def write(self, data):
-                self.data += bytes(data)
+                data = bytes(data)
+                self.data[self.at:self.at + len(data)] = data
+                self.at += len(data)
                 return len(data)
 
             def flush(self):
                 return True
+
+            def resize(self, size):
+                del self.data[size:]
+                return True
+
+            def size(self):
+                return len(self.data)
 
             def readAll(self):
                 return QByteArray(documents[self.path])
@@ -656,7 +668,12 @@ class QtTests(unittest.TestCase):
         self.assertEqual(documents, {uri: "Psalm 23 – the shepherd".encode("utf-8")})
         self.assertFalse(notes.is_modified())
         self.assertNotIn("content:", notes.file_label.text())
+        notes.text.setPlainText("Short.")               # shorter: no old end left over
+        with mock.patch.object(qt_files, "QFile", FakeQFile):
+            self.assertTrue(notes.save())
+        self.assertEqual(documents[uri], b"Short.")
 
+        documents[uri] = "Psalm 23 – the shepherd".encode("utf-8")
         notes.text.setPlainText("")
         notes.saved_text = ""
         with mock.patch.object(qt_files, "QFile", FakeQFile), \
