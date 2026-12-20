@@ -1,14 +1,20 @@
-"""Greek Analysis Tool: browse and search every word of the Greek New Testament.
+"""Greek Analysis Tool: browse and search every word of the Hebrew Old Testament
+and the Greek New Testament.
 
-Pick a book and chapter to see each Greek word with its transliteration, English,
-Strong's number, dictionary form and grammar. Search a chapter or the whole NT.
+Pick a book and chapter to see each word with its transliteration, English,
+Strong's number, dictionary form and grammar. Search a chapter or its whole
+testament.
+
+Tk has no right-to-left layout on Linux, so there it shows Hebrew words with
+their letters in the wrong order (the tool says so under an Old Testament
+chapter). The Qt version of Bible Study (bible_study_qt.py) shows them right.
 
 This file is the tkinter screen (GreekView) and the stand-alone program. What
 it shows comes from bible_core/words.py (the database, searches, steps), which
 every front end shares.
 
-Data: STEPBible.org / Tyndale House TAGNT, CC BY 4.0 (bundled as data/nt.sqlite,
-built by build/build_db.py).
+Data: STEPBible.org / Tyndale House TAHOT and TAGNT, CC BY 4.0 (bundled as
+data/nt.sqlite, built by build/build_db.py).
 """
 import heapq
 import os
@@ -22,9 +28,15 @@ except ImportError:     # run as a script from its own folder: add the project f
 
 from bible_core import words as core  # noqa: E402
 # The database and its helpers, where other code has always found them
-from bible_core.words import (APP_NAME, COLUMNS, MAX_RESULTS, REF_WITH_BOOK,  # noqa: E402,F401
+from bible_core.words import (COLUMNS, MAX_RESULTS, REF_WITH_BOOK,  # noqa: E402,F401
                               SEARCH_FIELDS, STRETCH, DatabaseUnusable, WordDB,
                               open_read_only, plain, row_values)
+
+APP_NAME = "Greek Analysis Tool"     # this window's name (Qt's tool is "Word Analysis")
+# Tk lays out text left to right only on Linux (no bidi): Hebrew comes out backwards
+NO_RIGHT_TO_LEFT = sys.platform.startswith("linux")
+HEBREW_BACKWARDS = ("Tk shows Hebrew letters in the wrong order on Linux; the Qt version "
+                    "of Bible Study shows them right.   ")
 
 
 def resource_path(rel):
@@ -69,8 +81,8 @@ class GreekView:
       filter_choices() -> ["All words", ...]   the filter's choices
       filter_targets(index) -> the words to keep for choice number index (> 0):
             {"verses": [(book, ch, v)], "words": [(book, ch, v, word_num)],
-             "strongs": ["26", ...], "forms": ["υιον", ...],
-             "grammar": [("5207", "N-ASM"), ...]}   (book = book name)
+             "strongs": ["G26", ...], "forms": ["υιον", ...],
+             "grammar": [("G5207", "N-ASM"), ...]}   (book = book name)
     and set_highlight_colors({color: background}) sets the row colors.
     """
 
@@ -99,6 +111,7 @@ class GreekView:
         self.row_refs = {}   # tree item id -> (book name, chapter, verse) for jump-to
         self.row_data = {}   # tree item id -> the word's database row
         self.pending = None  # id of a delayed refresh
+        self.testament = None  # the book's: OT (Hebrew) or NT (Greek); see set_testament
 
         self._build()
         self.set_chapters()
@@ -134,8 +147,8 @@ class GreekView:
         self.btn_prev.pack(side="left", padx=2)
         self.btn_next = ttk.Button(nav, text="Next ▶", width=8, command=lambda: self.step(1))
         self.btn_next.pack(side="left", padx=2)
-        ttk.Checkbutton(nav, text=core.INCLUDE_NON_NA,
-                        variable=self.v_non_na).pack(side="left", padx=(20, 0))
+        self.chk_non_na = ttk.Checkbutton(nav, text=core.INCLUDE_NON_NA, variable=self.v_non_na)
+        self.chk_non_na.pack(side="left", padx=(20, 0))
         ttk.Button(nav, text="About", command=self.show_about).pack(side="right")
 
         # --- search bar
@@ -145,12 +158,14 @@ class GreekView:
         self.entry = ttk.Entry(sbar, textvariable=self.v_search, width=28)
         self.entry.pack(side="left", padx=(4, 12))
         ttk.Label(sbar, text="in").pack(side="left")
-        ttk.Combobox(sbar, textvariable=self.v_field, values=SEARCH_FIELDS, state="readonly",
-                     width=16).pack(side="left", padx=(4, 12))
+        self.cb_field = ttk.Combobox(sbar, textvariable=self.v_field, values=SEARCH_FIELDS,
+                                     state="readonly", width=16)
+        self.cb_field.pack(side="left", padx=(4, 12))
         ttk.Radiobutton(sbar, text="This chapter", value="chapter",
                         variable=self.v_scope).pack(side="left")
-        ttk.Radiobutton(sbar, text=core.WHOLE_NT, value="nt",
-                        variable=self.v_scope).pack(side="left", padx=(6, 0))
+        self.rb_whole = ttk.Radiobutton(sbar, text=core.WHOLE_NT, value="nt",
+                                        variable=self.v_scope)
+        self.rb_whole.pack(side="left", padx=(6, 0))
         ttk.Button(sbar, text="Clear",
                    command=lambda: self.v_search.set("")).pack(side="left", padx=(12, 0))
 
@@ -165,6 +180,8 @@ class GreekView:
         self.lbl_nonna = ttk.Label(status, text=core.NOT_NA_NOTE + "   ",
                                    style="Warning.TLabel")
         self.lbl_nonna.pack(side="right")
+        # Under an Old Testament chapter on Linux (set_testament)
+        self.lbl_hebrew = ttk.Label(status, text=HEBREW_BACKWARDS, style="Warning.TLabel")
 
         # --- table
         frame = ttk.Frame(parent, padding=(10, 4, 10, 0))
@@ -269,6 +286,7 @@ class GreekView:
         Only the longest few values are measured, so a long list is quick."""
         columns = list(zip(*rows)) if rows else [()] * len(COLUMNS)
         for (key, heading, long), values in zip(COLUMNS, columns):
+            heading = core.heading(key, heading, self.testament)
             if key == "ref" and show_book:
                 long = REF_WITH_BOOK
             texts = [long] + heapq.nlargest(10, (str(v) for v in values), key=len)
@@ -293,7 +311,31 @@ class GreekView:
 
     # ---- behaviour -------------------------------------------------------
 
+    def set_testament(self):
+        """Word the controls for the book's testament: Hebrew or Greek, and
+        which edition is the main text."""
+        testament = self.db.testament(self.v_book.get())
+        if testament == self.testament:
+            return
+        self.testament = testament
+        self.chk_non_na.configure(text=core.testament_text(testament, "include"))
+        self.rb_whole.configure(text=core.testament_text(testament, "whole"))
+        self.lbl_nonna.configure(text=core.testament_text(testament, "not_main") + "   ")
+        self.cb_field["values"] = [core.field_label(f, testament) for f in SEARCH_FIELDS]
+        field = core.field_key(self.v_field.get())
+        if core.field_label(field, testament) != self.v_field.get():
+            self.v_field.set(core.field_label(field, testament))
+        self.tree.heading("greek", text=core.testament_text(testament, "word"))
+        # Hebrew reads from the right: its columns are set to the right
+        for key in ("greek", "lemma"):
+            self.tree.column(key, anchor="e" if testament == core.OT else "w")
+        if testament == core.OT and NO_RIGHT_TO_LEFT:
+            self.lbl_hebrew.pack(side="right", before=self.lbl_nonna)
+        else:
+            self.lbl_hebrew.pack_forget()
+
     def set_chapters(self, *_):
+        self.set_testament()
         _bid, n = self.book_by_name[self.v_book.get()]
         self.cb_chapter["values"] = [str(i) for i in range(1, n + 1)]
         if not self.v_chapter.get().isdigit() or int(self.v_chapter.get()) > n:
@@ -317,7 +359,8 @@ class GreekView:
         book = self.v_book.get()
         bid, _n = self.book_by_name[book]
         ch = int(self.v_chapter.get())
-        found = core.find_words(self.db, book, ch, self.v_search.get(), self.v_field.get(),
+        found = core.find_words(self.db, book, ch, self.v_search.get(),
+                                core.field_key(self.v_field.get()),
                                 whole_nt=self.v_scope.get() == "nt",
                                 include_non_na=self.v_non_na.get(), only=self._only())
         self.tree.heading("ref", text="Book ch:v" if found.show_book else "Ref")
@@ -328,7 +371,7 @@ class GreekView:
         self.btn_next.state(["!disabled"] if on else ["disabled"])
 
     def refresh_soon(self, *_):
-        # wait for a pause in typing before querying the whole NT
+        # wait for a pause in typing before querying the whole testament
         if self.pending:
             self.tree.after_cancel(self.pending)
         self.pending = self.tree.after(250, self.refresh)
@@ -336,7 +379,8 @@ class GreekView:
     def go(self, book_name, chapter, verse=None):
         """Show a chapter, and select the verse's first word if verse is given.
         A chapter past the end of the book shows the last one; a verse found
-        only in other editions ticks "Include words not in Nestle-Aland"."""
+        only in other editions ticks "Include words not in Nestle-Aland" (or
+        the Leningrad Codex)."""
         chapter, verse, non_na, notes = core.place_to_show(self.db, book_name, chapter, verse,
                                                            self.v_non_na.get())
         self.v_book.set(book_name)
@@ -403,7 +447,7 @@ class GreekView:
 
     def on_double_click(self, event):
         item = self.tree.identify_row(event.y)
-        if item and self.tree.heading("ref", "text") != "Ref":   # a whole-NT list
+        if item and self.tree.heading("ref", "text") != "Ref":   # a whole-testament list
             if self.cb_highlight:
                 self.cb_highlight.current(0)     # show the whole chapter, not just matches
             self.go(*self.row_refs[item])

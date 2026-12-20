@@ -1,17 +1,20 @@
 """
 panel.py - the Reader: a chapter of the Berean Standard Bible (BSB) to read,
-with every piece of its English linked to the Greek words it translates.
+with every piece of its English linked to the Hebrew or Greek words it
+translates.
 
-  * click a word or phrase: the Greek words behind it are listed below the text
+  * click a word or phrase: the Hebrew or Greek words behind it are listed
+    below the text (Tk shows Hebrew letters in the wrong order on Linux: it
+    has no right-to-left layout there; the Qt version shows them right)
   * double-click it (or press Enter): the Greek tool opens with them selected
   * select words in the Greek tool: their English is marked here
   * right-click: actions on the verse (Add to notes, Highlight verse...)
   * Left / Right go from one piece of English to the next; Alt+Left /
     Alt+Right to the chapter before or after
 
-The text and its links are in the Greek word database, when it was built
-with the BSB's translation tables (greek_analysis_tool/build/parse_bsb.py).
-Words the translators supplied to make the English read well, with no Greek
+The text and its links are in the word database, when it was built with the
+BSB's translation tables (greek_analysis_tool/build/parse_bsb.py). Words the
+translators supplied to make the English read well, with no Hebrew or Greek
 word behind them, are in italics.
 """
 
@@ -22,7 +25,7 @@ from tkinter import ttk
 from bible_core import reader as core
 from bible_core import words
 # The names other code has always found here
-from bible_core.reader import (BSB_TABLES, DETAILS, HEADINGS, HINT,  # noqa: F401
+from bible_core.reader import (BSB_TABLES, DETAILS, HEADINGS,  # noqa: F401
                                PARAGRAPH_LOOK, SUPPLIED, TRANSLATION)
 from first_run import checks
 from first_run.window import DATABASE_MESSAGE, open_setup
@@ -34,6 +37,14 @@ from toolkit import themes
 from toolkit.app import ToolPanel
 from toolkit.blocks import (button_row, fit_columns, heading, label, mix_colors, popup_menu,
                             protect_dropdowns, table, table_font, text_area)
+
+
+def hint(testament):
+    """The line under the text before a word is chosen."""
+    return core.hint(testament, tool="Greek tool")
+
+
+HINT = hint(words.NT)        # the New Testament's (where other code has found it)
 
 
 class ReaderPanel(ToolPanel):
@@ -158,6 +169,7 @@ class ReaderPanel(ToolPanel):
         self.btn_greek.master.pack(side="right", anchor="n")
         words = ttk.Frame(top)          # its own frame: it wraps at the width left
         words.pack(side="left", fill="x", expand=True)
+        self.testament = None       # the chapter's (show_chapter)
         self.v_detail = label(words, HINT, wrap="fit")
         style = ttk.Style(self)
         style.configure("Reader.Treeview", font=self.font_table,
@@ -212,6 +224,11 @@ class ReaderPanel(ToolPanel):
         back, on = words.can_step(self.db.books, bid, chapter)
         self.btn_prev.state(["!disabled"] if back else ["disabled"])
         self.btn_next.state(["!disabled"] if on else ["disabled"])
+        if laid.testament != self.testament:        # Hebrew words below, or Greek
+            self.testament = laid.testament
+            for column, title in zip(self.details.cget("columns"),
+                                     core.detail_headings(self.testament)):
+                self.details.heading(column, text=title)
         t = self.text
         t.configure(state="normal")
         t.delete("1.0", "end")
@@ -265,7 +282,7 @@ class ReaderPanel(ToolPanel):
             if rows:
                 book, _bid, chapter, verse = rows[0][:4]
                 self.go(book, chapter, verse)
-                self.v_detail.set(core.untranslated(rows[0]))
+                self.v_detail.set(core.untranslated(rows[0], self.db.testament(rows[0][1])))
             return
         _piece, bid, chapter, _verse = pieces[0]
         self.go(self.db.books[bid - 1][1], chapter)
@@ -319,13 +336,14 @@ class ReaderPanel(ToolPanel):
         tree.delete(*tree.get_children())
         self.detail_ids = []
         if piece is None:
-            self.v_detail.set(HINT)
+            self.v_detail.set(hint(self.testament))
             self.btn_greek.state(["disabled"])
             self._fit_details([])
             return
         verse, english, word_ids = self.pieces[piece]
         rows = self.db.words_by_id(word_ids)
-        self.v_detail.set(core.describe(english, f"{self.book} {self.chapter}:{verse}", rows))
+        self.v_detail.set(core.describe(english, f"{self.book} {self.chapter}:{verse}", rows,
+                                        self.testament))
         shown = []
         for values, in_na, word_id in core.detail_rows(rows):
             shown.append(values)
@@ -339,7 +357,8 @@ class ReaderPanel(ToolPanel):
         font = table_font(self.details)
         samples = []
         for i, (key, title, long) in enumerate(DETAILS):
-            texts = [HEADINGS.get(key, title) + "   ", long] + [values[i] for values in shown]
+            title = HEADINGS.get(key, words.heading(key, title, self.testament))
+            texts = [title + "   ", long] + [values[i] for values in shown]
             samples.append(max(texts, key=font.measure))
         fit_columns(self.details, samples)
         self.details.column(self.details.cget("columns")[-1], stretch=True)
@@ -436,7 +455,8 @@ class ReaderPanel(ToolPanel):
         self.details.selection_set(item)
         word_id = self.detail_ids[self.details.index(item)]
         row = self.db.words_by_id([word_id])[0]
-        items = [(f"{row[4]} ({row[9]}, G{row[7]})", None), None,
+        items = [(f"{words.shown_word(row[4])} ({words.shown_word(row[9])}, "
+                  f"{words.strongs_label(row[7])})", None), None,
                  ("Open in the Greek tool", lambda: self.open_in_greek([word_id]))]
         items += self.app.actions_for(STRONGS_KIND, row[7], exclude=ReaderPanel)
         popup_menu(event, items)

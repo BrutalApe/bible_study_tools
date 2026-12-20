@@ -1,10 +1,12 @@
 """
-panel.py - the Greek Analysis Tool as a tab in the Bible Study program.
+panel.py - the Greek Analysis Tool as a tab in the Bible Study program. It
+shows the Hebrew Old Testament too (the Qt version calls it Word Analysis;
+here the title stays, since saved layouts are named after it).
 
 All the screen code lives in GreekView (greek_analysis_tool.py), which the
 stand-alone program and the .exe also use. This file only connects it to the
 Bible Study window:
-  * "Open in Greek tool" on every New Testament reference's right-click menu
+  * "Open in Greek tool" on every reference's right-click menu
   * right-click a word row for actions on the word (e.g. "Show its English
     in the Reader") and its verse (e.g. "Add to notes"), and to highlight
     the word, here or everywhere
@@ -69,7 +71,7 @@ class GreekAnalysisPanel(ToolPanel):
         app.subscribe(DATABASE_MESSAGE, forget_database)
         app.add_action(KIND, "Open in Greek tool",
                        lambda ref: cls.open_reference(app, ref),
-                       # New Testament books only, and only chapters that exist
+                       # only chapters that exist
                        when=lambda ref: 1 <= ref.ch1 <= cls.chapters().get(ref.book, 0),
                        owner=cls)
         app.add_action(STRONGS_KIND, "Find every place in the Greek tool",
@@ -93,14 +95,18 @@ class GreekAnalysisPanel(ToolPanel):
 
     @staticmethod
     def find_strongs(app, strongs):
-        """Search the whole New Testament for a Strong's number."""
+        """Search a Strong's number's whole testament for it (H: the Old)."""
         panel = app.show_tool(GreekAnalysisPanel)
         if panel.view:
             v = panel.view
             v.set_highlight_filter(0)
+            testament = core.OT if core.strongs_label(strongs).startswith("H") else core.NT
+            if v.db.testament(v.v_book.get()) != testament:
+                v.go(next(name for bid, name, _n in v.db.books
+                          if v.db.testament(bid) == testament), 1)
             v.v_field.set("Strong's number")
             v.v_scope.set("nt")
-            v.v_search.set(strongs)
+            v.v_search.set(core.strongs_label(strongs))
 
     def build(self):
         self.configure(padding=0)       # GreekView has its own padding

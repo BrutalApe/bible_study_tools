@@ -34,24 +34,31 @@ _spec = importlib.util.spec_from_file_location(
 parse_bsb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(parse_bsb)
 
-# The words of test_bible_study.WORDS, by their ids in make_word_db's database
-BIBLOS, GENESEOS, ABRAAM, HOUTOS, GAR, EGAPESEN, MONOGENE, AUTOU = range(1, 9)
+from test_bible_study import (ABRAAM, AUTOU, BARA, BERESHIT, BIBLOS, EGAPESEN,  # noqa: E402,F401
+                              ELOHIM, GAR, GENESEOS, GENESIS, HOUTOS, JOHN, MATTHEW,
+                              MONOGENE, NELKHAH)
 
 # BSB pieces: (id, book_id, chapter, verse, heading, para, before, text, after, style)
 PIECES = [
-    (1, 1, 1, 1, "The Genealogy of Jesus", 1, "", "[This is the] record", "", "reg"),
-    (2, 1, 1, 1, "", 0, "", "of the genealogy", ".", ""),
-    (3, 1, 1, 2, "", 1, "", "Abraham", "—", "indent1stline"),   # not linked; a dash; the
-    (4, 1, 1, 2, "", 0, "", "and", ".", ""),                     # genealogy's lines set in
-    (5, 4, 3, 16, "For God So Loved the World", 1, "“", "For", "", "reg"),
-    (6, 4, 3, 16, "", 0, "", "God", "", ""),                     # not linked
-    (7, 4, 3, 16, "", 0, "", "so", "", ""),
-    (8, 4, 3, 16, "", 0, "", "loved", "", ""),
-    (9, 4, 3, 16, "", 0, "", "[His] one and only Son", ".”", ""),
+    (1, MATTHEW, 1, 1, "The Genealogy of Jesus", 1, "", "[This is the] record", "", "reg"),
+    (2, MATTHEW, 1, 1, "", 0, "", "of the genealogy", ".", ""),
+    (3, MATTHEW, 1, 2, "", 1, "", "Abraham", "—", "indent1stline"),   # not linked; a dash; the
+    (4, MATTHEW, 1, 2, "", 0, "", "and", ".", ""),                     # genealogy's lines set in
+    (5, JOHN, 3, 16, "For God So Loved the World", 1, "“", "For", "", "reg"),
+    (6, JOHN, 3, 16, "", 0, "", "God", "", ""),                     # not linked
+    (7, JOHN, 3, 16, "", 0, "", "so", "", ""),
+    (8, JOHN, 3, 16, "", 0, "", "loved", "", ""),
+    (9, JOHN, 3, 16, "", 0, "", "[His] one and only Son", ".”", ""),
+    (10, GENESIS, 1, 1, "The Creation", 1, "", "In the beginning", "", "reg"),
+    (11, GENESIS, 1, 1, "", 0, "", "God", "", ""),
+    (12, GENESIS, 1, 1, "", 0, "", "created", "", ""),
+    (13, GENESIS, 1, 1, "", 0, "", "the heavens and the earth", ".", ""),  # not linked
+    (14, GENESIS, 4, 8, "", 1, "", "Let us go out to the field", ".", "reg"),
 ]
 # (piece id, word id, merged): αὐτοῦ (not in Nestle-Aland) is folded into "Son"
 LINKS = [(1, BIBLOS, 0), (2, GENESEOS, 0), (5, GAR, 0), (7, HOUTOS, 0), (8, EGAPESEN, 0),
          (9, MONOGENE, 0), (9, AUTOU, 1)]
+LINKS += [(10, BERESHIT, 0), (11, ELOHIM, 0), (12, BARA, 0), (14, NELKHAH, 0)]
 
 
 def add_bsb(path, styles=True):
@@ -125,11 +132,11 @@ class ReaderTests(base.TempFiles):
         reader = self.panel(ReaderPanel)
         john = make_reference("John", 3, 16)
         self.assertIsNone(reader.text)
-        self.assertIn("The Greek word database isn't installed yet", self.shown(reader))
+        self.assertIn("The word database isn't installed yet", self.shown(reader))
 
         self.install(bsb=False)                       # an older database: Greek only
         self.assertIsNone(reader.text)
-        self.assertIn("This Greek word database has no English text", self.shown(reader))
+        self.assertIn("This word database has no English text", self.shown(reader))
         self.assertNotIn("Open in Reader", self.labels(KIND, john))
         greek = self.panel(GreekAnalysisPanel)
         greek.view.go("John", 3, 16)
@@ -139,7 +146,8 @@ class ReaderTests(base.TempFiles):
         self.install()                                # built again with the BSB
         self.assertIsNotNone(reader.text)
         self.assertIn("Open in Reader", self.labels(KIND, john))
-        self.assertNotIn("Open in Reader", self.labels(KIND, make_reference("Psalms", 23, 1)))
+        self.assertIn("Open in Reader", self.labels(KIND, make_reference("Psalms", 23, 1)))
+        self.assertNotIn("Open in Reader", self.labels(KIND, make_reference("Jude", 2, 1)))
         # the Greek tool reads the new database too, and stays where it was
         greek = self.panel(GreekAnalysisPanel)
         self.assertTrue(greek.view.db.has_bsb)
@@ -178,7 +186,7 @@ class ReaderTests(base.TempFiles):
                          [step, 2 * step])
         self.assertEqual(int(t.tag_cget("para_reg", "lmargin1")), 0)
         self.assertGreater(t.bbox(poetry)[0], t.bbox(prose)[0] + step // 2, "set in on screen")
-        self.assertTrue(reader.btn_prev.instate(["disabled"]))
+        self.assertFalse(reader.btn_prev.instate(["disabled"]))     # Malachi 4 is before it
         reader.step(1)                                # Matthew 2: no text in this database
         self.assertEqual((reader.book, reader.chapter), ("Matthew", 2))
         self.assertFalse(reader.btn_prev.instate(["disabled"]))
@@ -282,6 +290,42 @@ class ReaderTests(base.TempFiles):
         greek = self.panel(GreekAnalysisPanel)
         self.assertIs(self.app.current_panel(), greek)
         self.assertEqual(greek.view.selected_word()["greek"], "Οὕτως")
+
+    def test_old_testament_lists_its_hebrew(self):
+        reader = self.install()
+        self.assertEqual((reader.book, reader.chapter), ("Genesis", 1))   # the Bible's start
+        self.assertIn("see the Hebrew behind it", reader.v_detail.get())
+        self.click(reader, 10)                                         # "In the beginning"
+        self.assertEqual(reader.v_detail.get(),
+                         "“In the beginning” (Genesis 1:1) translates this Hebrew word.")
+        columns = reader.details.cget("columns")
+        self.assertEqual(reader.details.heading(columns[1], "text"), "Hebrew")
+        values = reader.details.item(reader.details.get_children()[0], "values")
+        self.assertEqual((values[1], values[4]), ("בְּרֵאשִׁית", "H7225"))   # no accent shown
+        reader.go("John", 3)
+        self.assertEqual(reader.details.heading(columns[1], "text"), "Greek")
+        self.assertEqual(reader.v_detail.get(), HINT)
+
+    def test_word_tool_speaks_of_the_old_testament(self):
+        self.install()
+        tool = self.panel(GreekAnalysisPanel)
+        view = tool.view
+        view.go("Genesis", 1)
+        self.assertEqual(view.tree.heading("greek", "text"), "Hebrew")
+        self.assertIn("Leningrad Codex", view.chk_non_na.cget("text"))
+        self.assertEqual(view.rb_whole.cget("text"), "Whole Old Testament")
+        self.assertEqual(str(view.tree.column("greek", "anchor")), "e")
+        # Tk lays Hebrew out backwards on Linux, and says so there
+        self.assertEqual(view.lbl_hebrew.winfo_manager() == "pack",
+                         sys.platform.startswith("linux"))
+        GreekAnalysisPanel.find_strongs(self.app, "H430")
+        pump(self.app, 0.4)
+        self.assertEqual([view.row_data[i][3:5] for i in view.tree.get_children()],
+                         [(1, "אֱלֹהִ֑ים")])
+        self.assertIn("in the Old Testament", view.v_status.get())
+        view.go("John", 3)
+        self.assertEqual(view.tree.heading("greek", "text"), "Greek")
+        self.assertEqual(view.lbl_hebrew.winfo_manager(), "")
 
     # ---- from the Greek to the English -------------------------------------------------
 
