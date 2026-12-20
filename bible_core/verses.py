@@ -36,7 +36,9 @@ def key_note(translation):
     """Where a translation's text comes from, or what it still needs."""
     tr = bible_refs.TRANSLATIONS[translation]
     if tr.get("bible_file"):
-        return "Reads a Bible file on this computer (no internet)."
+        from first_run.checks import on_android
+        device = "this device" if on_android() else "this computer"
+        return f"Reads a Bible file on {device} (no internet)."
     if os.environ.get("APIBIBLE_KEY"):
         return "Uses API.Bible; chapters already fetched are reused."
     return "Needs an API.Bible key: add one in Tools > Setup..."

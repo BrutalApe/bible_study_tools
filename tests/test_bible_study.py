@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bible_study                                                  # noqa: E402
 from bible_core import highlights as core_hl                         # noqa: E402
+from bible_core import verses as core_verses                        # noqa: E402
 from bible_core import words as core_words                          # noqa: E402
 from first_run import checks                                        # noqa: E402
 from first_run.window import DATABASE_MESSAGE, KEY_MESSAGE, open_setup  # noqa: E402
@@ -400,6 +401,10 @@ class AppTests(TempFiles):
         self.app.publish(KEY_MESSAGE)
         self.assertIn("API.Bible", tool.key_note.get())
         self.assertNotIn("Setup", tool.key_note.get())
+        # A Bible file: "on this computer", or "on this device" on a phone
+        self.assertIn("this computer", core_verses.key_note("ASV"))
+        with mock.patch.object(checks, "on_android", return_value=True):
+            self.assertIn("this device", core_verses.key_note("ASV"))
 
     def test_translation_follows_the_key_until_one_is_picked(self):
         """A first run without a key starts on ASV, which works offline, and
