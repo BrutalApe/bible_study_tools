@@ -276,6 +276,19 @@ class QtTests(unittest.TestCase):
         self.assertIn(2, shown_columns(greek.table))
         # Kept for next time
         self.assertIn(2, greek.save_state()["columns"])
+        # A column turned on later is as wide as its heading
+        app.show_tool(bible_study_qt.HighlightsPanel)
+        pump(0.1)
+        table = highlights.table
+        table.horizontalHeader().customContextMenuRequested.emit(QPoint(10, 5))
+        self.assertTrue(pump(1, until=lambda: QApplication.activePopupWidget() is not None))
+        menu = QApplication.activePopupWidget()
+        dict((a.text(), a) for a in menu.actions())["Highlighted"].trigger()
+        menu.close()
+        pump(0.1)
+        self.assertIn(2, shown_columns(table))
+        self.assertGreaterEqual(table.columnWidth(2),
+                                table.horizontalHeader().sectionSizeHint(2))
 
     def test_on_a_phone_press_and_hold_opens_the_menu(self):
         app = self.start(tabs_only=True)

@@ -230,6 +230,9 @@ def phone_columns(table, shown, stretch, headings):
         if not on and len(shown_columns(table)) == 1:
             return                          # keep at least one
         table.setColumnHidden(c, not on)
+        if on and header.sectionResizeMode(c) != QHeaderView.Stretch:
+            # at least as wide as its heading (it may have been sized, hidden, by its cells)
+            table.setColumnWidth(c, max(table.columnWidth(c), header.sectionSizeHint(c)))
 
     def menu(pos):
         items = [("Columns", None), None]
