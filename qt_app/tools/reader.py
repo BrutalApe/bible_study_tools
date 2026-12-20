@@ -29,7 +29,7 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import themes
 from qt_app.app import ToolWidget
 from qt_app.tools.greek import GreekPanel, database_problem_box
-from qt_app.widgets import (add_rows, button_row, fit_columns, label, make_table, popup_menu,
+from qt_app.widgets import (add_rows, button_row, touch_screen, fit_columns, label, make_table, popup_menu,
                             set_rows)
 
 
@@ -49,7 +49,11 @@ class ChapterText(QTextEdit):
         super().__init__()
         self.reader = reader
         self.setReadOnly(True)
-        self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        # On a phone a long press would also start Android's own text selection
+        # (handles and a Copy bar over the menu, left on screen afterwards)
+        self.setTextInteractionFlags(
+            Qt.NoTextInteraction if touch_screen()
+            else Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self.setContextMenuPolicy(Qt.CustomContextMenu)

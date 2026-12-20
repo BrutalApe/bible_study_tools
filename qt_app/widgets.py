@@ -17,7 +17,7 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
                                QMenu, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QWidget)
 
@@ -30,8 +30,16 @@ def swatch_icon(color, size=14):
     return QIcon(pixmap)
 
 
-def fill_menu(menu, items):
-    """Add items (the list form above) to a QMenu."""
+def touch_screen():
+    """Is this a phone (the window's tabs-only mode, which watches for press
+    and hold)? Touch needs a few things done differently."""
+    return getattr(QApplication.instance(), "long_press", None) is not None
+
+
+def fill_menu(menu, items, open_sub=None):
+    """Add items (the list form above) to a QMenu. With open_sub, a submenu
+    is an item that calls open_sub(its items) instead: on Android a tap on a
+    cascading submenu's item never fires it."""
     for item in items:
         if item is None:
             menu.addSeparator()
@@ -39,8 +47,11 @@ def fill_menu(menu, items):
         text, action, *extra = item
         options = extra[0] if extra else {}
         if isinstance(action, list):
-            sub = menu.addMenu(text)
-            fill_menu(sub, action)
+            if open_sub is not None:
+                act = menu.addAction(f"{text}...")
+                act.triggered.connect(lambda _checked=False, sub=action: open_sub(sub))
+            else:
+                fill_menu(menu.addMenu(text), action)
             continue
         act = menu.addAction(text)
         if "swatch" in options:
@@ -59,7 +70,11 @@ def fill_menu(menu, items):
 
 def popup_menu(widget, pos, items):
     """Show a menu of items at pos (in widget's coordinates). Returns it."""
-    menu = fill_menu(QMenu(widget), items)
+    open_sub = None
+    if touch_screen():          # the submenu as a menu of its own, once this one closes
+        def open_sub(sub):
+            QTimer.singleShot(0, lambda: popup_menu(widget, pos, sub))
+    menu = fill_menu(QMenu(widget), items, open_sub)
     if not menu.isEmpty():
         menu.popup(widget.mapToGlobal(pos))
     return menu
@@ -71,7 +86,8 @@ def label(text="", wrap=True, muted=False, warning=False, heading=False):
     """A QLabel; muted, warning and heading use the theme's styles."""
     widget = QLabel(text)
     widget.setWordWrap(wrap)
-    widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    if not touch_screen():      # on Android, selecting brings up its own handles and bar
+        widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
     for name, on in (("muted", muted), ("warning", warning), ("heading", heading)):
         if on:
             widget.setProperty(name, True)

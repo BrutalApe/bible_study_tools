@@ -470,9 +470,12 @@ class MainWindow(QMainWindow):
             # A phone shows no menu bar: the menus are on a Menu button at the
             # end of the row of tabs instead
             self.menuBar().hide()
+            # One flat menu: on Android a tap on a cascading submenu's item
+            # never fires it
             menu = QMenu(self)
             for sub in (tools, window, theme):
-                menu.addMenu(sub)
+                menu.addSection(sub.title().replace("&", ""))
+                menu.addActions(sub.actions())
             self.menu_button = QToolButton()
             self.menu_button.setText("Menu")
             self.menu_button.setMenu(menu)

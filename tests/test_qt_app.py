@@ -209,10 +209,12 @@ class QtTests(unittest.TestCase):
     def test_on_a_phone_the_menus_are_on_a_menu_button(self):
         app = self.start(tabs_only=True)
         self.assertFalse(app.menuBar().isVisible())
-        menus = [a.text() for a in app.menu_button.menu().actions()]
-        self.assertEqual(menus, ["&Tools", "&Window", "T&heme"])
-        tools = app.menu_button.menu().actions()[0].menu()
-        dict((a.text(), a) for a in tools.actions())["Highlights"].trigger()
+        # One flat menu (Android can't tap a submenu's items), in sections
+        actions = app.menu_button.menu().actions()
+        self.assertEqual([a.text() for a in actions if a.isSeparator() and a.text()],
+                         ["Tools", "Window", "Theme"])
+        self.assertFalse(any(a.menu() for a in actions))
+        dict((a.text(), a) for a in actions)["Highlights"].trigger()
         self.assertIs(app.tabs.currentWidget(), app.panels[bible_study_qt.HighlightsPanel])
 
     def test_on_a_phone_every_tool_fits_the_width(self):
@@ -240,7 +242,17 @@ class QtTests(unittest.TestCase):
         menu = QApplication.activePopupWidget()
         self.assertTrue(any(a.text().startswith("Highlight this word")
                             for a in menu.actions()))
+        # A submenu is an item that opens its own menu once this one closes
+        self.assertFalse(any(a.menu() for a in menu.actions()))
+        colors = next(a for a in menu.actions() if a.text().startswith("Highlight this word ("))
+        self.assertTrue(colors.text().endswith("..."))
+        colors.trigger()
         menu.close()
+        self.assertTrue(pump(1, until=lambda: QApplication.activePopupWidget() is not None))
+        submenu = QApplication.activePopupWidget()
+        dict((a.text(), a) for a in submenu.actions())["Green"].trigger()
+        submenu.close()
+        self.assertEqual(set(greek.model.colors), {1, None})    # that word, green
         QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier, where)
         # Held but moved (a scroll): no menu
         QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, where)
