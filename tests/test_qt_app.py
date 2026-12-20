@@ -573,6 +573,17 @@ class QtTests(unittest.TestCase):
         panel = app.show_tool(bible_study_qt.HighlightsPanel)
         self.assertEqual(panel.table.rowCount(), 1)
         self.assertEqual(panel.table.item(0, 1).text(), "John 3:16")
+        # The word column is headed for the words listed: Hebrew, Greek or both
+        heading = lambda: panel.table.horizontalHeaderItem(3).text()
+        self.assertEqual(heading(), "Greek")
+        store.set(core_hl.word_key("Genesis", 1, 1, 1), 2, kind="word", book="Genesis",
+                  chapter=1, verse=1, word=1, strongs="H7225", text="בְּרֵאשִׁית")
+        panel.refresh()
+        self.assertEqual(heading(), "Hebrew")
+        store.set(core_hl.strongs_key("G26"), 3, kind="strongs", strongs="G26", text="ἀγάπη")
+        panel.refresh()
+        self.assertEqual(heading(), "Hebrew / Greek")
+        self.assertEqual(panel.headings()[3], "Hebrew / Greek")    # the Columns menu's too
 
     def test_add_to_notes_from_another_tool(self):
         app = self.start()

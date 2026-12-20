@@ -96,6 +96,7 @@ class HighlightsPanel(ToolPanel):
         for item in self.rows:
             self.tree.insert("", "end", values=self.row_values(item),
                              tags=(f"hl{item['color']}",))
+        self.tree.heading("c3", text=core.word_heading(self.rows))
         self.status.set(f"{len(self.rows)} of {len(s.items)} highlights listed. "
                         "Right-click a row for actions.")
 

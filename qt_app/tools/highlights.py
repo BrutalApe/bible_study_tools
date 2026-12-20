@@ -15,7 +15,7 @@ from qt_app.app import ToolWidget
 from qt_app.widgets import (button_row, label, make_table, phone_columns, popup_menu, set_rows,
                             show_columns, shown_columns)
 
-HEADINGS = ["Color", "Reference", "Highlighted", "Greek"]
+HEADINGS = ["Color", "Reference", "Highlighted", "Greek"]    # "Greek": see headings()
 PHONE_COLUMNS = [0, 1, 3]       # "Highlighted" (verse or word) is in the reference too
 
 
@@ -66,7 +66,7 @@ class HighlightsPanel(ToolWidget):
         self.box.addWidget(label("Highlighted", heading=True))
         self.table = make_table(HEADINGS, rows_shown=8)
         if self.app.narrow:                 # fit the phone's width
-            phone_columns(self.table, PHONE_COLUMNS, 1, HEADINGS)
+            phone_columns(self.table, PHONE_COLUMNS, 1, self.headings)
         else:
             for c, width in enumerate((170, 170, 160)):
                 self.table.setColumnWidth(c, width)
@@ -90,11 +90,17 @@ class HighlightsPanel(ToolWidget):
         self.rows = sorted(s.with_color(wanted), key=core.sort_key)
         set_rows(self.table, [core.row_values(s, item) for item in self.rows],
                  backgrounds=[hl.color_value(item["color"]) for item in self.rows])
+        self.table.setHorizontalHeaderLabels(self.headings())
         if self.app.narrow:                 # the others as wide as they need; Reference the rest
             for c in (0, 2, 3):
                 self.table.resizeColumnToContents(c)
         self.status.setText(f"{len(self.rows)} of {len(s.items)} highlights listed. "
                             f"{self.app.menu_gesture} a row for actions.")
+
+    def headings(self):
+        """The table's headings: the word column is "Greek", "Hebrew" or
+        "Hebrew / Greek", for the words listed."""
+        return HEADINGS[:3] + [core.word_heading(getattr(self, "rows", []))]
 
     def on_theme(self, colors):
         for c, swatch in enumerate(self.swatches):

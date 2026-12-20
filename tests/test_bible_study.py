@@ -514,6 +514,11 @@ class AppTests(TempFiles):
         highlights = self.panel(HighlightsPanel)
         self.assertEqual(len(highlights.rows), 1)
         self.assertIn("(1)", highlights.checks[1].cget("text"))
+        self.assertEqual(highlights.tree.heading("c3", "text"), "Greek")
+        hl.store(self.app).set(core_hl.strongs_key("H430"), 0, kind="strongs",
+                               strongs="H430", text="אֱלֹהִים")
+        highlights.refresh()
+        self.assertEqual(highlights.tree.heading("c3", "text"), "Hebrew")   # an OT word only
         self.assertIn("hl1", notes.text.tag_names("1.1"))
         self.assertTrue(os.path.exists(core_hl.HIGHLIGHTS_FILE))   # saved, in the test folder
 

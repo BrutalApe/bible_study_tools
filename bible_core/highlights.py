@@ -390,6 +390,17 @@ def place_label(item):
     return where
 
 
+def word_heading(items):
+    """The heading of the Highlights table's word column, for the items
+    listed: "Greek", "Hebrew", or "Hebrew / Greek" when both are there
+    ("Greek" when no word is listed, as before the Old Testament)."""
+    languages = {"Hebrew" if any("\u0590" <= c <= "\u05ff" for c in item["text"]) else "Greek"
+                 for item in items if item.get("text")}
+    if languages == {"Hebrew"}:
+        return "Hebrew"
+    return "Hebrew / Greek" if len(languages) == 2 else "Greek"
+
+
 def row_values(store, item):
     """(color, where, kind, text): a row of the Highlights tool's table."""
     return (store.label(item["color"]), place_label(item), KIND_NAMES[item["kind"]],
