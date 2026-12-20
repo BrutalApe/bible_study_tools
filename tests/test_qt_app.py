@@ -335,6 +335,9 @@ class QtTests(unittest.TestCase):
                 app = self.start(database=False)
                 page = app.open_setup()
                 self.assertEqual(page.key_buttons["Save key"].isEnabled(), saves)
+                # On Android nothing to paste or press, and no warning
+                self.assertEqual(page.key_controls.isHidden(), android)
+                self.assertEqual(page.key_status.text().startswith("\u00d7"), not android)
                 page.done()
 
     # ---- the Reader --------------------------------------------------------------------

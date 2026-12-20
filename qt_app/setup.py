@@ -99,8 +99,17 @@ class SetupPage(QWidget):
         # 2. The API.Bible key
         box, lay = self._section(page, "2. API.Bible key (optional, for the NASB95 translation)")
         self.key_status = self._status(lay)
+        # On Android a key can't be kept, so there's nothing to paste or press:
+        # the controls are left out and only the explanation shown
+        self.key_usable = not checks.on_android()
         lay.addWidget(label("Without a key, the Verse Referencer uses the ASV, which works "
-                            "offline. A free key comes from:"))
+                            "offline." + (" A free key comes from:" if self.key_usable else "")))
+        self.key_controls = QWidget()
+        self.key_controls.setVisible(self.key_usable)
+        outer = lay
+        lay = QVBoxLayout(self.key_controls)
+        lay.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.key_controls)
         link = QLabel(f'<a href="{API_SIGNUP}">{API_SIGNUP}</a>')
         link.setOpenExternalLinks(False)
         link.linkActivated.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
@@ -116,6 +125,7 @@ class SetupPage(QWidget):
                                             ("Test key", self.test_key),
                                             ("Remove key", self.remove_key)])
         lay.addWidget(row)
+        lay = outer
         paragraphs, commands = checks.key_help()       # this system's own
         for text in paragraphs:
             lay.addWidget(label(text))
@@ -172,9 +182,13 @@ class SetupPage(QWidget):
                 self.db_buttons["Build from source files"].setEnabled(not ok)
             self.db_buttons["Cancel download"].setEnabled(False)
         key = checks.api_key()
-        self._show(self.key_status, bool(key),
-                   f"Saved ({checks.mask(key)}). NASB95 is available." if key else
-                   "Not set. NASB95 isn't available; ASV works without a key.")
+        if not self.key_usable:             # nothing to fix here, so no warning
+            self.key_status.setText("Not available on Android yet.")
+            set_style(self.key_status, warning=False)
+        else:
+            self._show(self.key_status, bool(key),
+                       f"Saved ({checks.mask(key)}). NASB95 is available." if key else
+                       "Not set. NASB95 isn't available; ASV works without a key.")
         self.key_buttons["Save key"].setEnabled(checks.KEY_SAVED_BY_PROGRAM)
         self.key_buttons["Remove key"].setEnabled(bool(key) and checks.KEY_SAVED_BY_PROGRAM)
         self._show(self.folder_status, *checks.folder_writable())

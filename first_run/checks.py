@@ -196,8 +196,8 @@ def key_help():
                  "and run one of these:"],
                 "PowerShell:      $env:APIBIBLE_KEY\nCommand Prompt:  echo %APIBIBLE_KEY%")
     if on_android():
-        return (["On Android the key can't be saved yet, so NASB95 isn't available here. "
-                 "Test key checks a pasted key with one API.Bible request."], None)
+        return (["On Android the key can't be saved yet, so the NASB95 translation isn't "
+                 "available here."], None)
     return (["On this system Setup can't save the key. To use NASB95, set the "
              f"{KEY_NAME} environment variable before starting the program, for "
              "example with this line in ~/.profile (then log out and in again). "
