@@ -29,8 +29,8 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import themes
 from qt_app.app import ToolWidget
 from qt_app.tools.greek import GreekPanel, database_problem_box
-from qt_app.widgets import (add_rows, button_row, touch_screen, fit_columns, label, make_table, popup_menu,
-                            set_rows)
+from qt_app.widgets import (NEXT, PREV, add_rows, button_row, fit_columns, label, make_table,
+                            popup_menu, set_rows, touch_screen)
 
 
 def mix(color_a, color_b, part_a):
@@ -164,8 +164,8 @@ class ReaderPanel(ToolWidget):
         self.book = QComboBox()
         self.book.addItems([name for _id, name, _n in db.books])
         self.chapter_box = QComboBox()
-        self.prev = QPushButton("◀ Prev")
-        self.next = QPushButton("Next ▶")
+        self.prev = QPushButton(PREV)
+        self.next = QPushButton(NEXT)
         translation = label(core.TRANSLATION, wrap=self.app.narrow, muted=True)
         translation.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         add_rows(self.box, self.app.narrow,

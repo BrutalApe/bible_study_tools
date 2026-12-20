@@ -22,7 +22,7 @@ from first_run.checks import DATABASE_MESSAGE
 from qt_app import highlights as hl
 from qt_app import themes
 from qt_app.app import ToolWidget
-from qt_app.widgets import add_rows, button_row, label, popup_menu, show_info
+from qt_app.widgets import NEXT, PREV, add_rows, button_row, label, popup_menu, show_info
 
 
 def database_problem_box(tool, title, text):
@@ -201,8 +201,8 @@ class GreekPanel(ToolWidget):
         self.book = QComboBox()
         self.book.addItems([name for _id, name, _n in db.books])
         self.chapter = QComboBox()
-        self.prev = QPushButton("◀ Prev")
-        self.next = QPushButton("Next ▶")
+        self.prev = QPushButton(PREV)
+        self.next = QPushButton(NEXT)
         # (A check box's text doesn't wrap: on a phone, without the brackets)
         self.non_na = QCheckBox(core.INCLUDE_NON_NA.split(" (")[0] if narrow
                                 else core.INCLUDE_NON_NA)

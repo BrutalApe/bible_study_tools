@@ -30,6 +30,12 @@ def swatch_icon(color, size=14):
     return QIcon(pixmap)
 
 
+# The step arrows, as text: U+FE0E asks for the plain symbol, which Android
+# would otherwise draw as a colored emoji
+PREV = "\u25c0\ufe0e Prev"
+NEXT = "Next \u25b6\ufe0e"
+
+
 def touch_screen():
     """Is this a phone (the window's tabs-only mode, which watches for press
     and hold)? Touch needs a few things done differently."""
