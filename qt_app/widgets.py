@@ -1,0 +1,227 @@
+"""
+widgets.py - small pieces every Qt tool uses: menus from item lists, tables,
+labels, dialogs, a pause-then-run timer, and work in the background.
+
+Menus take the same item lists as the tkinter toolkit's popup_menu(), which
+the screen-free modules (bible_core.references) build:
+    ("Label", function)          a normal item
+    ("Label", None)              a greyed-out item (e.g. a title)
+    ("Label", [more items])      a sub-menu
+    None                         a line between groups
+and an optional third value, a dict: {"checked": True} for a ticked item,
+{"swatch": "#fff59d"} for a color square in front of it, {"shortcut":
+"Ctrl+W"} to show its key.
+"""
+
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel,
+                               QMenu, QMessageBox, QPushButton, QTableWidget,
+                               QTableWidgetItem, QWidget)
+
+
+# ---- menus ------------------------------------------------------------------------
+
+def swatch_icon(color, size=14):
+    pixmap = QPixmap(size, size)
+    pixmap.fill(QColor(color))
+    return QIcon(pixmap)
+
+
+def fill_menu(menu, items):
+    """Add items (the list form above) to a QMenu."""
+    for item in items:
+        if item is None:
+            menu.addSeparator()
+            continue
+        text, action, *extra = item
+        options = extra[0] if extra else {}
+        if isinstance(action, list):
+            sub = menu.addMenu(text)
+            fill_menu(sub, action)
+            continue
+        act = menu.addAction(text)
+        if "swatch" in options:
+            act.setIcon(swatch_icon(options["swatch"]))
+        if "shortcut" in options:
+            act.setShortcut(options["shortcut"])
+        if "checked" in options:
+            act.setCheckable(True)
+            act.setChecked(options["checked"])
+        if action is None:
+            act.setEnabled(False)
+        else:
+            act.triggered.connect(lambda _checked=False, f=action: f())
+    return menu
+
+
+def popup_menu(widget, pos, items):
+    """Show a menu of items at pos (in widget's coordinates). Returns it."""
+    menu = fill_menu(QMenu(widget), items)
+    if not menu.isEmpty():
+        menu.popup(widget.mapToGlobal(pos))
+    return menu
+
+
+# ---- labels and buttons ------------------------------------------------------------
+
+def label(text="", wrap=True, muted=False, warning=False, heading=False):
+    """A QLabel; muted, warning and heading use the theme's styles."""
+    widget = QLabel(text)
+    widget.setWordWrap(wrap)
+    widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    for name, on in (("muted", muted), ("warning", warning), ("heading", heading)):
+        if on:
+            widget.setProperty(name, True)
+    return widget
+
+
+def set_style(widget, **flags):
+    """Turn the theme's label styles (muted, warning...) on or off."""
+    for name, on in flags.items():
+        widget.setProperty(name, bool(on))
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def button_row(buttons, stretch=True):
+    """A row of buttons: [(text, function)]. Returns (the row, {text: button})."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    made = {}
+    for text, func in buttons:
+        button = QPushButton(text)
+        button.clicked.connect(lambda _checked=False, f=func: f())
+        layout.addWidget(button)
+        made[text] = button
+    if stretch:
+        layout.addStretch(1)
+    return row, made
+
+
+# ---- tables -----------------------------------------------------------------------
+
+def make_table(headings, rows_shown=None):
+    """A table of text rows: whole rows selected, nothing typed into it."""
+    table = QTableWidget(0, len(headings))
+    table.setHorizontalHeaderLabels(headings)
+    table.setSelectionBehavior(QAbstractItemView.SelectRows)
+    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    table.verticalHeader().setVisible(False)
+    table.setWordWrap(False)
+    table.horizontalHeader().setStretchLastSection(True)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+    table.setContextMenuPolicy(Qt.CustomContextMenu)
+    if rows_shown:
+        height = table.verticalHeader().defaultSectionSize()
+        table.setMinimumHeight(table.horizontalHeader().sizeHint().height()
+                               + height * rows_shown + 4)
+    return table
+
+
+def set_rows(table, rows, backgrounds=None, foregrounds=None):
+    """Replace a table's rows. backgrounds / foregrounds: a color (or None)
+    per row."""
+    table.setRowCount(0)
+    table.setRowCount(len(rows))
+    for r, values in enumerate(rows):
+        for c, value in enumerate(values):
+            item = QTableWidgetItem(str(value))
+            if backgrounds and backgrounds[r]:
+                item.setBackground(QColor(backgrounds[r]))
+            if foregrounds and foregrounds[r]:
+                item.setForeground(QColor(foregrounds[r]))
+            table.setItem(r, c, item)
+
+
+def color_row(table, row, background=None):
+    for c in range(table.columnCount()):
+        item = table.item(row, c)
+        if item is not None:
+            item.setData(Qt.BackgroundRole, QColor(background) if background else None)
+
+
+def fit_columns(table, samples, pad=24):
+    """Make each column as wide as its heading and its sample text (the
+    longest it shows), measured in the table's font."""
+    metrics = table.fontMetrics()
+    header = table.horizontalHeader()
+    head_metrics = header.fontMetrics()
+    for c, sample in enumerate(samples):
+        heading = table.horizontalHeaderItem(c).text() if table.horizontalHeaderItem(c) else ""
+        width = max(metrics.horizontalAdvance(str(sample)),
+                    head_metrics.horizontalAdvance(heading)) + pad
+        table.setColumnWidth(c, width)
+
+
+# ---- dialogs ----------------------------------------------------------------------
+
+def show_error(parent, text, title="Problem"):
+    QMessageBox.warning(parent, title, text)
+
+
+def show_info(parent, text, title="Information"):
+    QMessageBox.information(parent, title, text)
+
+
+def ask_yes_no(parent, text, title="Please confirm"):
+    return QMessageBox.question(parent, title, text) == QMessageBox.Yes
+
+
+def ask_yes_no_cancel(parent, text, title="Please confirm"):
+    """True for Yes, False for No, None for Cancel."""
+    answer = QMessageBox.question(parent, title, text,
+                                  QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+    return {QMessageBox.Yes: True, QMessageBox.No: False}.get(answer)
+
+
+# ---- timing ----------------------------------------------------------------------
+
+def debounce(parent, ms, func):
+    """A function that runs func once things have been quiet for ms
+    milliseconds (e.g. after typing pauses)."""
+    timer = QTimer(parent)
+    timer.setSingleShot(True)
+    timer.setInterval(ms)
+    timer.timeout.connect(func)
+    return timer.start
+
+
+class _Relay(QObject):
+    finished = Signal(object, object)       # result, error
+
+
+def run_in_background(parent, work, done, failed=None):
+    """Run work() in a thread, then done(result) or failed(error) back in the
+    window's thread. If parent is closed first, neither is called. work must
+    not touch any widget."""
+    relay = _Relay(parent)
+
+    def finish(result, error):
+        relay.deleteLater()
+        if error is None:
+            done(result)
+        elif failed is not None:
+            failed(error)
+
+    relay.finished.connect(finish, Qt.QueuedConnection)
+
+    def worker():
+        try:
+            result = work()
+        except Exception as error:      # handed to failed()
+            try:
+                relay.finished.emit(None, error)
+            except RuntimeError:        # the window was closed meanwhile
+                pass
+            return
+        try:
+            relay.finished.emit(result, None)
+        except RuntimeError:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()
+    return relay
